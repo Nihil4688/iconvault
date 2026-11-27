@@ -3,22 +3,29 @@ import { metropToFiles } from "./metrop";
 import { readFileText } from "./readFile";
 
 describe("metropToFiles", () => {
-  it("converts METROP icon paths to standalone SVG files", async () => {
-    const files = metropToFiles('<IconProject Version="2.0"><Icon Name="Arrow Left" Data="M1 2L3 4z" /></IconProject>');
+  it("converts METROP icon paths and preserves their Unicode codepoints", async () => {
+    const icons = metropToFiles('<IconProject Version="2.0"><Icon Name="Arrow Left" ASCIIValue="e700" Data="M1 2L3 4z" /></IconProject>');
 
-    expect(files).toHaveLength(1);
-    expect(files[0].name).toBe("Arrow Left.svg");
-    const svg = new DOMParser().parseFromString(await readFileText(files[0]), "image/svg+xml");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toMatchObject({ codepoint: "E700" });
+    expect(icons[0].file.name).toBe("Arrow Left.svg");
+    const svg = new DOMParser().parseFromString(await readFileText(icons[0].file), "image/svg+xml");
     expect(svg.documentElement.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(svg.querySelector("path")?.getAttribute("d")).toBe("M1 2L3 4z");
   });
 
   it("keeps path data as an SVG attribute instead of interpreting it as markup", async () => {
-    const files = metropToFiles('<IconProject><Icon Name="safe" Data="M1 2L3 4&amp;5" /></IconProject>');
-    const svg = new DOMParser().parseFromString(await readFileText(files[0]), "image/svg+xml");
+    const icons = metropToFiles('<IconProject><Icon Name="safe" Data="M1 2L3 4&amp;5" /></IconProject>');
+    const svg = new DOMParser().parseFromString(await readFileText(icons[0].file), "image/svg+xml");
 
+    expect(icons[0].codepoint).toBeNull();
     expect(svg.querySelectorAll("path")).toHaveLength(1);
     expect(svg.querySelector("path")?.getAttribute("d")).toBe("M1 2L3 4&5");
+  });
+
+  it("rejects codepoints outside the font Private Use Area", () => {
+    expect(() => metropToFiles('<IconProject><Icon Name="bad" ASCIIValue="0041" Data="M1 2z" /></IconProject>'))
+      .toThrow("does not contain valid icon data");
   });
 
   it("rejects malformed or unsupported METROP documents", () => {

@@ -125,42 +125,61 @@ function UploadForm({ projectId, prefix, folders, defaultFolderId, onClose, onUp
     setError(null);
     const results: UploadSummary[] = [];
     try {
-      const prepared: { font: File | null; files: File[] }[] = [];
+      const prepared: { font: File | null; files: File[]; codepoints: (string | null)[] }[] = [];
       for (const batch of toBatches(selected, 10)) {
         prepared.push(...await Promise.all(batch.map(async (file) => {
-          if (isIconFont(file)) return { font: file, files: [] };
-          if (isMetrop(file)) return { font: null, files: metropToFiles(await readFileText(file)) };
+          if (isIconFont(file)) return { font: file, files: [], codepoints: [] };
+          if (isMetrop(file)) {
+            const icons = metropToFiles(await readFileText(file));
+            return { font: null, files: icons.map((icon) => icon.file), codepoints: icons.map((icon) => icon.codepoint) };
+          }
           if (isSvgOrZip(file) && /\.svg$/i.test(file.name)) {
             const text = await readFileText(file);
-            if (!/<symbol(?:\s|>)/i.test(text)) return { font: null, files: [file] };
+            if (!/<symbol(?:\s|>)/i.test(text)) return { font: null, files: [file], codepoints: [null] };
             const sprite = spriteToFiles(text, prefix);
-            return { font: null, files: sprite?.files ?? [file] };
+            const files = sprite?.files ?? [file];
+            return { font: null, files, codepoints: files.map(() => null) };
           }
-          return { font: null, files: [file] };
+          return { font: null, files: [file], codepoints: [null] };
         })));
       }
       const uploadable = prepared.flatMap((item) => item.files);
+      const uploadCodepoints = prepared.flatMap((item) => item.codepoints);
       const fonts = prepared.flatMap((item) => item.font ? [item.font] : []);
+      const uploadOptions = (offset: number, count: number) => ({
+        folderId: folderId || null,
+        strategy,
+        optimize,
+        tags: parseTags(tagText),
+        ...(uploadCodepoints.some(Boolean) ? { codepoints: uploadCodepoints.slice(offset, offset + count) } : {}),
+      });
 
       const batches = toBatches(uploadable);
       const uniqueSvgBatches = fonts.length === 0
         && uploadable.every((file) => /\.svg$/i.test(file.name))
         && new Set(uploadable.map(uploadKey)).size === uploadable.length;
       if (uniqueSvgBatches && batches.length > 1) {
+        let offset = 0;
         for (let index = 0; index < batches.length; index += 2) {
           setProgress({ done: index, total: batches.length });
           const group = batches.slice(index, index + 2);
-          const settled = await Promise.allSettled(group.map((batch) => uploadIcons(projectId, batch, { folderId: folderId || null, strategy, optimize, tags: parseTags(tagText) })));
+          const settled = await Promise.allSettled(group.map((batch, groupIndex) => {
+            const batchOffset = offset + group.slice(0, groupIndex).reduce((total, item) => total + item.length, 0);
+            return uploadIcons(projectId, batch, uploadOptions(batchOffset, batch.length));
+          }));
           for (const result of settled) {
             if (result.status === "fulfilled") results.push(result.value);
           }
           const failure = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
           if (failure) throw failure.reason;
+          offset += group.reduce((total, item) => total + item.length, 0);
         }
       } else {
+        let offset = 0;
         for (const [index, batch] of batches.entries()) {
           setProgress({ done: index, total: batches.length });
-          results.push(await uploadIcons(projectId, batch, { folderId: folderId || null, strategy, optimize, tags: parseTags(tagText) }));
+          results.push(await uploadIcons(projectId, batch, uploadOptions(offset, batch.length)));
+          offset += batch.length;
         }
       }
       for (const font of fonts) {

@@ -128,6 +128,7 @@ export type UploadOptions = {
   strategy?: DuplicateStrategy;
   optimize?: boolean;
   tags?: string[];
+  codepoints?: (string | null)[];
 };
 
 export type UploadSummary = {

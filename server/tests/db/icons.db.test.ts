@@ -241,6 +241,34 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal(badStrategy.status, 400);
     });
 
+    it("stores the supplied Unicode codepoints instead of allocating new ones", async () => {
+      const p = await newProject("METROP codepoints");
+      const r = await h.call(
+        owner.token,
+        "POST",
+        `/api/projects/${p.id}/icons/upload`,
+        form(
+          [file("Arrow.svg", SVG('<path d="M1 1h2v2z"/>')), file("Home.svg", SVG('<path d="M2 2h2v2z"/>'))],
+          { codepoints: '["e700","e701"]' },
+        ),
+      );
+
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.deepEqual(r.body.created.map((icon: any) => icon.codepoint), ["E700", "E701"]);
+    });
+
+    it("requires codepoint mappings to align with uploaded SVG files", async () => {
+      const p = await newProject("Mismatched upload mappings");
+      const r = await h.call(
+        owner.token,
+        "POST",
+        `/api/projects/${p.id}/icons/upload`,
+        form([file("Arrow.svg", SVG())], { codepoints: '["E700","E701"]' }),
+      );
+
+      assert.equal(r.status, 400);
+    });
+
     it("needs at least one file", async () => {
       const p = await newProject("Empty upload");
       assert.equal((await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([]))).status, 400);

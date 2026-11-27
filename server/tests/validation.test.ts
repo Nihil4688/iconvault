@@ -9,6 +9,7 @@ import {
   createProjectSchema,
   moveFolderSchema,
   objectId,
+  parseUploadFields,
   updateIconSchema,
   updateProjectSchema,
 } from "../src/lib/validation.js";
@@ -97,6 +98,17 @@ describe("updateIconSchema", () => {
     assert.throws(() => updateIconSchema.parse({ rawSvg: "" }));
     assert.throws(() => updateIconSchema.parse({ tags: Array.from({ length: 51 }, (_, i) => `t${i}`) }));
     assert.throws(() => updateIconSchema.parse({ projectId: ID }));
+  });
+});
+
+describe("parseUploadFields", () => {
+  it("parses and normalizes optional upload codepoint mappings", () => {
+    assert.deepEqual(parseUploadFields({ codepoints: '["e700",null]' }).codepoints, ["E700", null]);
+  });
+
+  it("rejects malformed or out-of-range upload codepoint mappings", () => {
+    assert.throws(() => parseUploadFields({ codepoints: "[invalid" }));
+    assert.throws(() => parseUploadFields({ codepoints: '["0041"]' }));
   });
 });
 

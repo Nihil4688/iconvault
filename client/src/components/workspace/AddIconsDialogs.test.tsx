@@ -112,12 +112,13 @@ describe("UploadDialog: files", () => {
 
     const input = screen.getByTestId("file-input") as HTMLInputElement;
     expect(input.accept).toContain(".metrop");
-    await userEvent.upload(input, new File(['<IconProject><Icon Name="Arrow Left" Data="M1 2L3 4z" /><Icon Name="Home" Data="M0 0L2 2z" /></IconProject>'], "icons.metrop"));
+    await userEvent.upload(input, new File(['<IconProject><Icon Name="Arrow Left" ASCIIValue="e700" Data="M1 2L3 4z" /><Icon Name="Home" ASCIIValue="e701" Data="M0 0L2 2z" /></IconProject>'], "icons.metrop"));
     await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
 
     expect(await screen.findByText("Added 2 icons.")).toBeInTheDocument();
     const uploadedFiles = uploadIcons.mock.calls[0][1] as File[];
     expect(uploadedFiles.map((file) => file.name)).toEqual(["Arrow Left.svg", "Home.svg"]);
+    expect(uploadIcons.mock.calls[0][2]).toMatchObject({ codepoints: ["E700", "E701"] });
     expect(await readFileText(uploadedFiles[0])).toContain('<path d="M1 2L3 4z"');
   });
 

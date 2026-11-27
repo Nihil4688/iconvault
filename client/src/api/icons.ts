@@ -35,7 +35,7 @@ export async function searchIcons(q: string, params: { page?: number; limit?: nu
   return data;
 }
 
-// Upload SVG files and ZIP archives. A ZIP's folders are recreated under `folderId`.
+// Upload SVG files and ZIP archives, optionally retaining file-aligned codepoints. A ZIP's folders are recreated under `folderId`.
 export async function uploadIcons(projectId: string, files: File[], options: UploadOptions = {}): Promise<UploadSummary> {
   const form = new FormData();
   for (const file of files) form.append("files", file);
@@ -43,6 +43,7 @@ export async function uploadIcons(projectId: string, files: File[], options: Upl
   form.append("strategy", options.strategy ?? "rename");
   form.append("optimize", String(options.optimize ?? true));
   form.append("tags", JSON.stringify(options.tags ?? []));
+  if (options.codepoints) form.append("codepoints", JSON.stringify(options.codepoints));
   const { data } = await http.post<UploadSummary>(`${project(projectId)}/icons/upload`, form);
   return data;
 }

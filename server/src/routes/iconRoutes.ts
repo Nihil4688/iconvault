@@ -116,17 +116,28 @@ router.get("/projects/:projectId/icons", async (req, res) => {
   );
 });
 
-// Upload SVG files and ZIP archives (multipart field "files"). Fields: folderId, strategy (rename|replace|skip), optimize, tags.
+// Upload SVG files and ZIP archives (multipart field "files"). Optional codepoints align with the uploaded files; other fields are folderId, strategy, optimize and tags.
 router.post("/projects/:projectId/icons/upload", heavyLimit, upload.array("files", 200), async (req, res) => {
   const project = await loadProject(actorOf(req), req.params.projectId, "edit");
   const fields = parseUploadFields(req.body as Record<string, unknown> | undefined);
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
   if (files.length === 0) throw new BadRequestError('Attach at least one file in the "files" field.');
+  if (fields.codepoints && fields.codepoints.length !== files.length) {
+    throw new BadRequestError("The codepoint mappings must match the uploaded files.");
+  }
+  if (fields.codepoints?.some((codepoint, index) => codepoint !== null && !files[index]?.originalname.toLowerCase().endsWith(".svg"))) {
+    throw new BadRequestError("Codepoint mappings can only be used with SVG files.");
+  }
   const folderId = fields.folderId ? parseObjectId(fields.folderId, "folder id") : null;
   const optimize = typeof fields.optimize === "boolean" ? fields.optimize : fields.optimize === "true";
   const summary = await importUpload(
     project._id,
-    files.map((f) => ({ originalname: f.originalname, mimetype: f.mimetype, buffer: f.buffer })),
+    files.map((f, index) => ({
+      originalname: f.originalname,
+      mimetype: f.mimetype,
+      buffer: f.buffer,
+      ...(fields.codepoints?.[index] ? { codepoint: fields.codepoints[index] } : {}),
+    })),
     { strategy: fields.strategy, optimize, folderId, tags: fields.tags },
   );
   const affectedEntityIds = summaryIconIds(summary);
