@@ -257,6 +257,41 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.deepEqual(r.body.created.map((icon: any) => icon.codepoint), ["E700", "E701"]);
     });
 
+    it("reports occupied codepoints without leaking duplicate-key errors or changing replacements", async () => {
+      const p = await newProject("Occupied METROP codepoint");
+      const occupied = await mk(p.id, "Existing mapping");
+      assert.equal((await h.call(owner.token, "PATCH", `/api/icons/${occupied.id}`, { codepoint: "E714" })).status, 200);
+
+      const createConflict = await h.call(
+        owner.token,
+        "POST",
+        `/api/projects/${p.id}/icons/upload`,
+        form([file("new-icon.svg", SVG())], { codepoints: '["E714"]' }),
+      );
+      assert.equal(createConflict.status, 200, JSON.stringify(createConflict.body));
+      assert.deepEqual(createConflict.body.errors, [{
+        file: "new-icon.svg",
+        message: "Unicode codepoint E714 is already assigned to another icon in this project.",
+      }]);
+
+      const replacement = await mk(p.id, "th-small");
+      assert.equal((await h.call(owner.token, "PATCH", `/api/icons/${replacement.id}`, { codepoint: "E710" })).status, 200);
+      const replaceConflict = await h.call(
+        owner.token,
+        "POST",
+        `/api/projects/${p.id}/icons/upload`,
+        form([file("th-small.svg", SVG('<path d="M1 1h3v3z"/>'))], { codepoints: '["E714"]', strategy: "replace" }),
+      );
+      assert.equal(replaceConflict.status, 200, JSON.stringify(replaceConflict.body));
+      assert.deepEqual(replaceConflict.body.errors, [{
+        file: "th-small.svg",
+        message: "Unicode codepoint E714 is already assigned to another icon in this project.",
+      }]);
+
+      const unchanged = await h.call(owner.token, "GET", `/api/icons/${replacement.id}`);
+      assert.equal(unchanged.body.codepoint, "E710");
+    });
+
     it("requires codepoint mappings to align with uploaded SVG files", async () => {
       const p = await newProject("Mismatched upload mappings");
       const r = await h.call(

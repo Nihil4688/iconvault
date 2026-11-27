@@ -103,6 +103,24 @@ export type ImportOutcome =
 export type ImportInput = { name: string; raw: string | Buffer; folderId: Id | null; tags: string[]; codepoint?: string | null };
 export type ImportOptions = { strategy: Strategy; optimize: boolean; multipass?: boolean };
 
+function duplicateKeyError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+}
+
+function codepointConflict(codepoint: string): ConflictError {
+  return new ConflictError(`Unicode codepoint ${codepoint} is already assigned to another icon in this project.`);
+}
+
+async function assertCodepointAvailable(projectId: Id, codepoint: string, exceptIconId?: Id): Promise<void> {
+  const taken = await Icon.exists({
+    projectId,
+    codepoint,
+    deletedAt: null,
+    ...(exceptIconId ? { _id: { $ne: exceptIconId } } : {}),
+  });
+  if (taken) throw codepointConflict(codepoint);
+}
+
 // Adds one SVG to a project. Throws BadRequestError when the markup is unusable. What happens when an active icon already has the same slug depends on the strategy.
 export async function importSvg(projectId: Id, input: ImportInput, options: ImportOptions): Promise<ImportOutcome> {
   const prepared = prepareSvg(input.raw, {
@@ -125,13 +143,22 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     }
 
     if (existing && options.strategy === "replace") {
-      if (input.codepoint) existing.codepoint = input.codepoint;
-      else if (!existing.codepoint) existing.codepoint = await allocateNextCodepoint(projectId);
+      if (input.codepoint) {
+        await assertCodepointAvailable(projectId, input.codepoint, existing._id);
+        existing.codepoint = input.codepoint;
+      } else if (!existing.codepoint) existing.codepoint = await allocateNextCodepoint(projectId);
       if (existing.svg !== prepared.svg) {
         await saveVersion(existing);
         applyPrepared(existing, prepared);
       }
-      if (existing.isModified()) await existing.save();
+      if (existing.isModified()) {
+        try {
+          await existing.save();
+        } catch (error) {
+          if (input.codepoint && duplicateKeyError(error)) throw codepointConflict(input.codepoint);
+          throw error;
+        }
+      }
       return { status: "replaced", icon: existing };
     }
 
@@ -146,6 +173,7 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     try {
       const icon = await withProjectIconWriteLock(projectId, async () => {
         await assertIconRoom(projectId);
+        if (input.codepoint) await assertCodepointAvailable(projectId, input.codepoint);
         const codepoint = input.codepoint ?? await allocateNextCodepoint(projectId);
         return Icon.create({
           projectId,
@@ -168,8 +196,11 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
       });
       return { status: "created", icon };
     } catch (err) {
+      if (input.codepoint && duplicateKeyError(err) && await Icon.exists({ projectId, codepoint: input.codepoint, deletedAt: null })) {
+        throw codepointConflict(input.codepoint);
+      }
       // Someone created the same slug at the same moment; look again.
-      if ((err as { code?: number }).code === 11000 && attempt < 4) continue;
+      if (duplicateKeyError(err) && attempt < 4) continue;
       throw err;
     }
   }
