@@ -448,6 +448,42 @@ describe("icon selection across tabs", () => {
     expect(screen.getByRole("radio", { name: "Selected icons (2)" })).toBeChecked();
   });
 
+  it("automatically builds from the selected folder when entering Font Builder", async () => {
+    fontAutoBuild.enabled = true;
+    fontAutoBuild.delayMs = 0;
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+
+    await userEvent.click(screen.getByRole("button", { name: /^UI/ }));
+    await userEvent.click(screen.getByRole("link", { name: "Font Builder" }));
+
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/font?folder=ui"));
+    await waitFor(() =>
+      expect(fontsApi.buildFont).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ scope: "folder", folderId: "ui" }),
+      ),
+    );
+  });
+
+  it("automatically builds uncategorized icons when entering Font Builder from the project root", async () => {
+    fontAutoBuild.enabled = true;
+    fontAutoBuild.delayMs = 0;
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+
+    await userEvent.click(screen.getByRole("button", { name: /^Uncategorized/ }));
+    await userEvent.click(screen.getByRole("link", { name: "Font Builder" }));
+
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/font?folder=root"));
+    await waitFor(() =>
+      expect(fontsApi.buildFont).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ scope: "folder", folderId: "root" }),
+      ),
+    );
+  });
+
   it("clears the Icons selection once the Font Builder finishes its first build from it", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "font" }));
     renderPage();

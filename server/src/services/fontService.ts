@@ -11,7 +11,7 @@ import { SVGPathData, type SVGCommand } from "svg-pathdata";
 import { optimize } from "svgo";
 import { isFontCodepoint } from "../lib/codepoint.js";
 import { BadRequestError, ConflictError } from "../lib/errors.js";
-import type { BuildFontInput } from "../lib/validation.js";
+import { MAX_FONT_ICONS, type BuildFontInput } from "../lib/validation.js";
 import Icon from "../models/Icon.js";
 import Project from "../models/Project.js";
 import mongoose, { type Types } from "mongoose";
@@ -19,7 +19,6 @@ import { descendantIds } from "./folderService.js";
 
 type Id = Types.ObjectId;
 
-export const MAX_FONT_ICONS = 1000;
 // The basic-plane Private Use Area: 6400 characters.
 const PUA_START = 0xe000;
 const PUA_END = 0xf8ff;
@@ -212,8 +211,12 @@ export async function iconsForFont(projectId: Id, input: BuildFontInput): Promis
   const filter: Record<string, unknown> = { projectId, deletedAt: null };
   if (input.scope === "folder") {
     const folder = input.folderId as string;
-    const root = new mongoose.Types.ObjectId(folder);
-    filter.folderId = { $in: [root, ...(await descendantIds(projectId, root))] };
+    if (folder === "root") {
+      filter.folderId = null;
+    } else {
+      const root = new mongoose.Types.ObjectId(folder);
+      filter.folderId = { $in: [root, ...(await descendantIds(projectId, root))] };
+    }
   } else if (input.scope === "selected") {
     filter._id = { $in: input.iconIds };
   }

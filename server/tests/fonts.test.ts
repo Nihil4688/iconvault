@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { unzipSync } from "fflate";
-import { generateFonts, type FontAssetType } from "fantasticon";
+import { FontAssetType, generateFonts, OtherAssetType } from "fantasticon";
 import { JSDOM } from "jsdom";
 import opentype from "opentype.js";
 import { conversionWarnings, createMetrop, planCodepoints, prepareFontSvg, safeFontName, toHex, zipFontBuild } from "../src/services/fontService.js";
@@ -90,6 +90,16 @@ describe("small helpers", () => {
       assert.equal(buildFontSchema.safeParse(bad).success, false, JSON.stringify(bad));
     }
   });
+
+  it("accepts up to 5000 selected icons and codepoint overrides", () => {
+    const iconId = "a".repeat(24);
+    const iconIds = Array.from({ length: 5000 }, () => iconId);
+    const codepointOverrides = Array.from({ length: 5000 }, () => ({ iconId, codepoint: "E001" }));
+    assert.equal(buildFontSchema.safeParse({ scope: "selected", iconIds }).success, true);
+    assert.equal(buildFontSchema.safeParse({ codepointOverrides }).success, true);
+    assert.equal(buildFontSchema.safeParse({ scope: "selected", iconIds: [...iconIds, iconId] }).success, false);
+    assert.equal(buildFontSchema.safeParse({ codepointOverrides: [...codepointOverrides, { iconId, codepoint: "E001" }] }).success, false);
+  });
 });
 
 describe("font SVG preparation", () => {
@@ -109,7 +119,7 @@ describe("font SVG preparation", () => {
       await mkdir(inputDir);
       await mkdir(outputDir);
       await writeFile(path.join(inputDir, "stroke.svg"), svg);
-      await generateFonts({ inputDir, outputDir, name: "Stroke", fontTypes: ["ttf"], assetTypes: [], codepoints: { stroke: 0xe001 }, fontHeight: 1000, descent: 0, normalize: true });
+      await generateFonts({ inputDir, outputDir, name: "Stroke", fontTypes: [FontAssetType.TTF], assetTypes: [], codepoints: { stroke: 0xe001 }, fontHeight: 1000, descent: 0, normalize: true });
       const bytes = await readFile(path.join(outputDir, "Stroke.ttf"));
       const font = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       const glyph = font.charToGlyph(String.fromCodePoint(0xe001));
@@ -251,7 +261,7 @@ describe("reading real fonts", () => {
     await mkdir(outDir);
     await writeFile(path.join(inDir, "star.svg"), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${STAR}"/></svg>`);
     await writeFile(path.join(inDir, "box.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/></svg>');
-    await generateFonts({ inputDir: inDir, outputDir: outDir, name: "T", fontTypes: ["ttf", "woff", "woff2", "svg"] as FontAssetType[], assetTypes: ["css", "json"], codepoints: { star: 0xe001, box: 0xe002 }, prefix: "t", fontHeight: 1000, descent: 0, normalize: true });
+    await generateFonts({ inputDir: inDir, outputDir: outDir, name: "T", fontTypes: [FontAssetType.TTF, FontAssetType.WOFF, FontAssetType.WOFF2, FontAssetType.SVG], assetTypes: [OtherAssetType.CSS, OtherAssetType.JSON], codepoints: { star: 0xe001, box: 0xe002 }, prefix: "t", fontHeight: 1000, descent: 0, normalize: true });
     for (const ext of ["ttf", "woff", "woff2", "svg"]) files[ext] = await readFile(path.join(outDir, `T.${ext}`));
     files.css = await readFile(path.join(outDir, "T.css"));
   });

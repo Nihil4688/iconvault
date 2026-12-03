@@ -132,7 +132,7 @@ Every route needs `Authorization: Bearer <session token>`. Errors are `{ "error"
 | DELETE | `/api/projects/:projectId/sprite/builds/:buildId` | Remove a kept sprite ZIP (editors) |
 | POST | `/api/projects/:projectId/icons/import-font` | Multipart: `font` (TTF, OTF, WOFF, WOFF2 or SVG font, up to 8 MB), optional `mapping` (CSS or JSON that names the characters), `folderId`, `strategy`, `optimize`, `privateUseOnly` (default true), `dryRun` (only report what is in the font) |
 
-At most 1000 icons per font. An icon's character is four hex digits from E000 to F8FF (the Private Use Area); the Font section's "Stable Unicode codepoints mapping" table lets editors change it, and the font is rebuilt with the new value. Strokes, gradients and text do not convert cleanly to a font and are listed as warnings. Builds run in a temporary folder that is removed afterwards. Only the ZIPs editors download are kept (the font build history, last 20, each under 12 MB) and they go away with the project.
+At most 5000 icons per font. An icon's character is four hex digits from E000 to F8FF (the Private Use Area); the Font section's "Stable Unicode codepoints mapping" table lets editors change it, and the font is rebuilt with the new value. Strokes, gradients and text do not convert cleanly to a font and are listed as warnings. Builds run in a temporary folder that is removed afterwards. Only the ZIPs editors download are kept (the font build history, last 20, each under 12 MB) and they go away with the project.
 
 ### Admin and API tokens
 

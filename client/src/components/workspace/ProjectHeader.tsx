@@ -2,7 +2,7 @@
 import { Archive, Settings, Trash2, Type, Layers, Shapes } from "lucide-react";
 import { useContext } from "react";
 import { createPortal } from "react-dom";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import type { ProjectDetail } from "../../api/types";
 import aiIconUrl from "../../assets/ai-icon.svg";
 import { HeaderSlotContext } from "../../context/headerSlotContext";
@@ -21,6 +21,7 @@ const countClass = "rounded-full bg-muted px-1.5 text-xs font-medium text-muted-
 
 export default function ProjectHeader({ project, actionsRef }: { project: ProjectDetail; actionsRef?: (node: HTMLDivElement | null) => void }) {
   const isFont = project.purpose === "font";
+  const { search } = useLocation();
   const crumbSlot = useContext(HeaderSlotContext);
   // The breadcrumb lives in the top bar; without one (no bar around this screen) it is shown here.
   const breadcrumb = (
@@ -67,7 +68,7 @@ export default function ProjectHeader({ project, actionsRef }: { project: Projec
             Icons
             <span className={countClass}>{project.iconCount}</span>
           </NavLink>
-          <NavLink to={`/projects/${project.id}/${isFont ? "font" : "sprite"}`} className={pillClass}>
+          <NavLink to={{ pathname: `/projects/${project.id}/${isFont ? "font" : "sprite"}`, search }} className={pillClass}>
             {isFont ? <Type aria-hidden="true" className="h-4 w-4" /> : <Shapes aria-hidden="true" className="h-4 w-4" />}
             {isFont ? "Font Builder" : "Sprite Builder"}
           </NavLink>
