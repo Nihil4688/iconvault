@@ -79,7 +79,7 @@ export default function SpriteTab() {
   const shownIds = built ? built.ids.filter((id) => id.includes(filter.trim().toLowerCase())) : [];
   const ready = built !== null && built.ids.length > 0;
   const folderNode = folderOptions.find((folder) => folder.id === folderChoice);
-  const inScope = scopeKind === "selected" ? (chosen?.length ?? 0) : scopeKind === "all" ? project.iconCount : folderNode ? totalIconCount(folderNode) : 0;
+  const inScope = scopeKind === "selected" ? (chosen?.length ?? 0) : scopeKind === "all" ? project.iconCount : folderChoice === "root" ? folderList.uncategorizedCount : folderNode ? totalIconCount(folderNode) : 0;
 
   useEffect(() => {
     if (ready) showToast("Sprite generated successfully.", "success");
@@ -183,7 +183,15 @@ export default function SpriteTab() {
                 Selected Folder
               </label>
               {scopeKind === "folder" && (
-                <FolderDropdownSelect id="sprite-scope-folder" rootLabel="Choose a Folder" showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
+                <FolderDropdownSelect
+                  id="sprite-scope-folder"
+                  rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"}
+                  rootValue={folderList.uncategorizedCount > 0 ? "root" : undefined}
+                  showCounts
+                  value={folderChoice}
+                  folders={folderList.folders}
+                  onChange={setFolderChoice}
+                />
               )}
               <label className="flex cursor-pointer items-center gap-2">
                 <input

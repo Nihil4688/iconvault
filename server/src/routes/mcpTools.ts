@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import type { Request } from "express";
 import { BadRequestError, NotFoundError } from "../lib/errors.js";
 import { actorOf, escapeRegExp, loadProject, parseObjectId } from "../lib/http.js";
-import { createProjectSchema, updateProjectSchema, updateIconSchema, batchMoveSchema, batchTagSchema, batchDeleteSchema, buildFontSchema, copyIconsSchema, iconIdsSchema, objectId } from "../lib/validation.js";
+import { createProjectSchema, updateProjectSchema, updateIconSchema, batchMoveSchema, batchTagSchema, batchDeleteSchema, buildFontSchema, copyIconsSchema, iconIdsSchema, MAX_FONT_ICONS, objectId } from "../lib/validation.js";
 import { listProjectsQuerySchema, pasteIconSchema } from "../lib/validation.js";
 import Icon from "../models/Icon.js";
 import IconVersion from "../models/IconVersion.js";
@@ -25,11 +25,12 @@ const field = (type: string, description?: string) => ({ type, ...(description ?
 const projectArg = field("string", "Project id.");
 const iconArg = field("string", "Icon id.");
 const idsArg = { type: "array", items: field("string"), minItems: 1, maxItems: 500 };
+const fontIdsArg = { ...idsArg, maxItems: MAX_FONT_ICONS };
 
 const buildFontSchemaShape = {
-  scope: { type: "string", enum: ["all", "folder", "selected"] }, folderId: field("string"), iconIds: idsArg,
+  scope: { type: "string", enum: ["all", "folder", "selected"] }, folderId: field("string"), iconIds: fontIdsArg,
   formats: { type: "array", items: { type: "string", enum: ["woff2", "woff", "ttf", "eot", "svg"] } }, fontName: field("string"), prefix: field("string"), baseClass: field("string"), startCodepoint: field("string"),
-  reassignCodepoints: field("boolean"), codepointOverrides: { type: "array", items: { type: "object", properties: { iconId: iconArg, codepoint: field("string") }, required: ["iconId", "codepoint"] } }, fontHeight: { type: "integer" }, descent: { type: "integer" }, normalize: field("boolean"),
+  reassignCodepoints: field("boolean"), codepointOverrides: { type: "array", items: { type: "object", properties: { iconId: iconArg, codepoint: field("string") }, required: ["iconId", "codepoint"] }, maxItems: MAX_FONT_ICONS }, fontHeight: { type: "integer" }, descent: { type: "integer" }, normalize: field("boolean"),
 };
 
 const MCP_TOOLS = [

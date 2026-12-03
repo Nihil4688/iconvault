@@ -17,6 +17,7 @@ import {
   folderPath,
 } from "../../lib/folderTree";
 import { formatBytes, pluralize } from "../../lib/format";
+import { MAX_FONT_ICONS } from "../../lib/fontLimits";
 import { loadAllIcons } from "../../lib/loadAllIcons";
 import { Button } from "../ui/Button";
 import Dialog from "../ui/Dialog";
@@ -25,7 +26,6 @@ import SvgPreview from "../ui/SvgPreview";
 import FolderDropdownSelect from "./FolderDropdownSelect";
 
 export type ChecklistMode = "sprite" | "font";
-const MAX_FONT_ICONS = 1000;
 
 type IconChecklistDialogProps = {
   open: boolean;

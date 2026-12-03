@@ -13,6 +13,7 @@ import { clearCachedBuild, peekCachedBuild } from "../../lib/fontBuildCache";
 import { embeddedFontCss } from "../../lib/fontCss";
 import { fontAutoBuild } from "../../lib/fontAutoBuild";
 import { defaultFontOptions } from "../../lib/fontDefaults";
+import { MAX_FONT_ICONS } from "../../lib/fontLimits";
 import { loadPreviewFont, nextPreviewFamily, unloadPreviewFont } from "../../lib/fontPreview";
 import { buildFolderTree, flattenFolderTree, totalIconCount } from "../../lib/folderTree";
 import { loadAllIcons, readBuildSelection } from "../../lib/loadAllIcons";
@@ -38,7 +39,7 @@ const FORMATS: { value: FontFormat; label: string; hint: string }[] = [
 const columnHeading = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
 export default function FontTab() {
-  const { project, folderList, actionsSlot, selection } = useWorkspace();
+  const { project, folderList, selectedFolder, actionsSlot, selection } = useWorkspace();
   const { showToast } = useToast();
   const canEdit = project.access.canEdit;
   const folderOptions = flattenFolderTree(buildFolderTree(folderList.folders));
@@ -48,8 +49,10 @@ export default function FontTab() {
   const handedIds = handed?.iconIds ?? null;
   const [chosen, setChosen] = useState<string[] | null>(handedIds ?? (selection.size > 0 ? selection.ids : null));
   const [choosing, setChoosing] = useState(false);
-  const [scopeKind, setScopeKind] = useState<"all" | "folder" | "selected">(handedIds || selection.size > 0 ? "selected" : "all");
-  const [folderChoice, setFolderChoice] = useState("");
+  const [scopeKind, setScopeKind] = useState<"all" | "folder" | "selected">(
+    handedIds || selection.size > 0 ? "selected" : selectedFolder !== "all" ? "folder" : "all",
+  );
+  const [folderChoice, setFolderChoice] = useState(selectedFolder !== "all" ? selectedFolder : "");
   // The scope the server is asked for: "all", "selected" or a folder id.
   const scope = scopeKind === "folder" ? folderChoice : scopeKind;
   // The same starting settings the Icons screen uses when it builds a font straight from a selection.
@@ -123,7 +126,7 @@ export default function FontTab() {
     if (!Number.isInteger(height) || height < 300 || height > 2048) return "Font height must be a whole number from 300 to 2048.";
     if (!Number.isInteger(down) || down < -1000 || down > 1000) return "Descent must be a whole number from -1000 to 1000.";
     if (effectiveScope === "selected" && (!picked || picked.length === 0)) return "Choose at least one icon.";
-    if (effectiveScope === "selected" && picked && picked.length > 1000) return "A font can hold 1000 icons at most. Choose fewer.";
+    if (effectiveScope === "selected" && picked && picked.length > MAX_FONT_ICONS) return `A font can hold ${MAX_FONT_ICONS} icons at most. Choose fewer.`;
     return {
       scope: effectiveScope === "all" ? "all" : effectiveScope === "selected" ? "selected" : "folder",
       ...(effectiveScope === "all" ? {} : effectiveScope === "selected" ? { iconIds: picked as string[] } : { folderId: effectiveScope }),
@@ -240,7 +243,7 @@ export default function FontTab() {
   const shown = built ? built.codepoints.filter((glyph) => `${glyph.name} ${glyph.className} ${glyph.codepoint}`.toLowerCase().includes(filter.trim().toLowerCase())) : [];
   // How many icons the current choice covers, for the sentence in the Icons group.
   const folderNode = folderOptions.find((folder) => folder.id === folderChoice);
-  const inScope = scopeKind === "selected" ? (chosen?.length ?? 0) : scopeKind === "all" ? project.iconCount : folderNode ? totalIconCount(folderNode) : 0;
+  const inScope = scopeKind === "selected" ? (chosen?.length ?? 0) : scopeKind === "all" ? project.iconCount : folderChoice === "root" ? folderList.uncategorizedCount : folderNode ? totalIconCount(folderNode) : 0;
 
   // The font builds by itself: when the page opens (unless a finished build was handed over) and a moment after any setting changes. Nothing happens while the settings are not valid yet or no icon is covered.
   const planned = options();
@@ -326,7 +329,7 @@ export default function FontTab() {
                   Selected Folder
                 </label>
                 {scopeKind === "folder" && (
-                  <FolderDropdownSelect id="font-scope-folder" rootLabel="Choose a Folder" showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
+                  <FolderDropdownSelect id="font-scope-folder" rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"} rootValue={folderList.uncategorizedCount > 0 ? "root" : undefined} showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
                 )}
                 <label className="flex cursor-pointer items-center gap-2">
                   <input

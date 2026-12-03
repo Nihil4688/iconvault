@@ -34,6 +34,13 @@ describe("MCP tools/list", () => {
     ]) assert.ok(names.has(name), `missing MCP tool ${name}`);
   });
 
+  it("advertises the 5000-icon limit for font builds", () => {
+    const tool = createToolsListResult(false).tools.find((item) => item.name === "build_font");
+    const properties = tool?.inputSchema.properties;
+    assert.equal((properties?.iconIds as { maxItems?: number })?.maxItems, 5000);
+    assert.equal((properties?.codepointOverrides as { maxItems?: number })?.maxItems, 5000);
+  });
+
   it("marks mutating tools with appropriate annotations", () => {
     const tools = new Map(createToolsListResult(false).tools.map((tool) => [tool.name, tool]));
     assert.equal(tools.get("get_project_detail")?.annotations.readOnlyHint, true);

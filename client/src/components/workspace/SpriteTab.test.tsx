@@ -114,6 +114,29 @@ describe("building the sprite", () => {
     await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "name", limit: 1000, page: 1, folderId: "ui", includeSubfolders: true }));
   });
 
+  it("includes Uncategorized as a folder scope when it is the only available folder", async () => {
+    listIcons.mockResolvedValue(reply([icon("uncategorized")]));
+    setup({
+      project: makeDetail({ id: "p1", prefix: "fth", iconCount: 1 }),
+      folderList: { folders: [], uncategorizedCount: 1 },
+    });
+
+    await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Uncategorized (Project Root)" }));
+
+    await waitFor(() =>
+      expect(listIcons).toHaveBeenLastCalledWith("p1", {
+        sort: "name",
+        limit: 1000,
+        page: 1,
+        folderId: "root",
+        includeSubfolders: true,
+      }),
+    );
+    expect(await screen.findByText("1 symbol")).toBeInTheDocument();
+  });
+
   it("fetches every page when the project has more than 1000 icons", async () => {
     const first = Array.from({ length: 2 }, (_, i) => icon(`a${i}`));
     listIcons.mockResolvedValueOnce({ icons: first, total: 3, page: 1, limit: 1000 }).mockResolvedValueOnce({ icons: [icon("b0")], total: 3, page: 2, limit: 1000 });

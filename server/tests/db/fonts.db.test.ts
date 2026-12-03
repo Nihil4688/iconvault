@@ -108,6 +108,9 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
       await upload(owner.token, p.id, { root: STAR });
       await upload(owner.token, p.id, { inui: BOX }, { folderId: ui.id });
       await upload(owner.token, p.id, { insub: CIRCLE }, { folderId: sub.id });
+      const root = await build(owner.token, p.id, { scope: "folder", folderId: "root" });
+      assert.equal(root.status, 200, JSON.stringify(root.body));
+      assert.deepEqual(root.body.codepoints.map((c: { slug: string }) => c.slug), ["root"]);
       const folder = await build(owner.token, p.id, { scope: "folder", folderId: ui.id });
       assert.deepEqual(folder.body.codepoints.map((c: { slug: string }) => c.slug), ["insub", "inui"]);
       const icons = await Icon.find({ projectId: p.id }).lean();

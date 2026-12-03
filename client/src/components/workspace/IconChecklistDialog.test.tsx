@@ -334,14 +334,17 @@ describe("generating", () => {
     expect(within(dialog()).getByText("Tick at least one icon.")).toBeInTheDocument();
   });
 
-  it("refuses more than 1000 icons for a font", async () => {
-    const many = Array.from({ length: 1001 }, (_, i) => makeIcon({ id: `i${i}`, name: `N${i}`, slug: `n${i}` }));
-    listIcons.mockResolvedValue({ icons: many.slice(0, 1000), total: 1001, page: 1, limit: 1000 });
-    listIcons.mockResolvedValueOnce({ icons: many.slice(0, 1000), total: 1001, page: 1, limit: 1000 }).mockResolvedValueOnce({ icons: many.slice(1000), total: 1001, page: 2, limit: 1000 });
+  it("refuses more than 5000 icons for a font", async () => {
+    const many = Array.from({ length: 5001 }, (_, i) => makeIcon({ id: `i${i}`, name: `N${i}`, slug: `n${i}` }));
+    listIcons.mockResolvedValue({ icons: many.slice(0, 1000), total: many.length, page: 1, limit: 1000 });
+    for (let page = 1; page < 6; page += 1) {
+      listIcons.mockResolvedValueOnce({ icons: many.slice((page - 1) * 1000, page * 1000), total: many.length, page, limit: 1000 });
+    }
+    listIcons.mockResolvedValueOnce({ icons: many.slice(5000), total: many.length, page: 6, limit: 1000 });
     setup({ mode: "font" });
-    expect(await within(dialog()).findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent("1000 icons at most");
+    expect(await within(dialog()).findByRole("alert", {}, { timeout: 30000 })).toHaveTextContent("5000 icons at most");
     expect(within(dialog()).getByRole("button", { name: /Build font/ })).toBeDisabled();
-  }, 30000);
+  }, 90000);
 
   it("closes with Cancel without handing anything back", async () => {
     const p = setup();

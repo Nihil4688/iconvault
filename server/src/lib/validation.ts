@@ -213,11 +213,12 @@ export const bulkDeleteProjectsSchema = z.object({ projectIds: z.array(objectId)
 // ---- Icon fonts ----
 
 export const FONT_FORMATS = ["woff2", "woff", "ttf", "eot", "svg"] as const;
+export const MAX_FONT_ICONS = 5000;
 
 const buildFontOptionsSchema = z.object({
     scope: z.enum(["all", "folder", "selected"]).default("all"),
-    folderId: objectId.optional(),
-    iconIds: z.array(objectId).min(1).max(1000).optional(),
+    folderId: z.union([objectId, z.literal("root")]).optional(),
+    iconIds: z.array(objectId).min(1).max(MAX_FONT_ICONS).optional(),
     formats: z.array(z.enum(FONT_FORMATS)).min(1, "choose at least one format").default(["woff2", "woff", "ttf"]),
     fontName: z.string().trim().min(1, "is required").max(50).default("IconFont"),
     prefix: z.string().trim().max(20).regex(/^[a-zA-Z0-9_-]*$/, "use letters, digits, - or _").default("icon"),
@@ -231,7 +232,7 @@ const buildFontOptionsSchema = z.object({
       .transform((value) => value.toUpperCase())
       .default("E001"),
     reassignCodepoints: z.boolean().default(false),
-    codepointOverrides: z.array(z.object({ iconId: objectId, codepoint: codepointSchema }).strict()).max(1000).optional(),
+    codepointOverrides: z.array(z.object({ iconId: objectId, codepoint: codepointSchema }).strict()).max(MAX_FONT_ICONS).optional(),
     fontHeight: z.number().int().min(300).max(2048).default(1000),
     descent: z.number().int().min(-1000).max(1000).default(0),
     normalize: z.boolean().default(true),

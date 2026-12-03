@@ -22,6 +22,7 @@ type FolderDropdownSelectProps = {
   id?: string;
   label?: string;
   rootLabel?: string;
+  rootValue?: string;
   // When set, adds a leading option (value "all") for filters that can also mean "every folder".
   allLabel?: string;
   // Append each folder's icon count (including subfolders), e.g. "Header (3 icons)".
@@ -30,7 +31,7 @@ type FolderDropdownSelectProps = {
   disabled?: boolean;
 };
 
-export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Project Root)", allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
+export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Project Root)", rootValue, allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<CSSProperties | null>(null);
@@ -61,12 +62,20 @@ export default function FolderDropdownSelect({ value, folders, onChange, id, lab
     ...(allLabel ? [{ value: "all", label: allLabel, menuLabel: allLabel, depth: 0, connectorContinuations: [], hasNextSibling: false }] : []),
     {
       value: "",
+      label: rootValue ? "Choose a Folder" : rootLabel,
+      menuLabel: rootValue ? "Choose a Folder" : rootLabel,
+      depth: 0,
+      connectorContinuations: [],
+      hasNextSibling: false,
+    },
+    ...(rootValue ? [{
+      value: rootValue,
       label: rootLabel,
       menuLabel: rootLabel,
       depth: 0,
       connectorContinuations: [],
       hasNextSibling: false,
-    },
+    }] : []),
     ...folderNodes.map((folder) => {
       const ancestors = [];
       let parent = folder.parentId ? folderById.get(folder.parentId) : undefined;

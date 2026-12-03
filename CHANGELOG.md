@@ -938,3 +938,8 @@ The visible name is now **IconVault**: the header, browser tab title, landing pa
 - Saving creates a new history version even when its contents match an earlier selected build. Downloading without saving leaves build history unchanged.
 - Whole-project and folder downloads retain their existing automatic history behavior; viewer downloads and public selected-build behavior are unchanged.
 - The font and sprite history panels now explain that only saved versions appear there.
+
+## 2026-12-03: Increase font build limit
+
+- Font builds now support up to 5000 icons, including selected builds, codepoint overrides, and MCP tool schema limits. Other batch-action limits and icon-list page sizes are unchanged.
+- Validation: server font/MCP tests, client 5000-icon checklist test, and server/client production builds.

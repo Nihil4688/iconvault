@@ -5,6 +5,7 @@ import {
   batchDeleteSchema,
   batchMoveSchema,
   batchTagSchema,
+  buildFontSchema,
   createFolderSchema,
   createProjectSchema,
   moveFolderSchema,
@@ -127,5 +128,11 @@ describe("objectId", () => {
     assert.throws(() => objectId.parse("123"));
     assert.throws(() => objectId.parse(`${ID}0`));
     assert.throws(() => objectId.parse("g".repeat(24)));
+  });
+});
+
+describe("font build scope", () => {
+  it("accepts the project root as a folder scope", () => {
+    assert.equal(buildFontSchema.parse({ scope: "folder", folderId: "root" }).folderId, "root");
   });
 });
