@@ -44,6 +44,7 @@ const reply = (projects: ReturnType<typeof makeProject>[]) => ({ projects, total
 beforeEach(() => {
   vi.resetAllMocks();
   listProjects.mockResolvedValue(reply([]));
+  vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
   searchIcons.mockResolvedValue({ icons: [], total: 0, page: 1, limit: 24 });
 });
 
@@ -76,6 +77,128 @@ describe("importing a project", () => {
 });
 
 describe("listing", () => {
+  it("keeps the project filters full-width above the separate workspace and results columns", async () => {
+    renderPage();
+    await screen.findByText("You have no projects yet.");
+
+    const dashboard = screen.getByRole("main");
+    const filters = screen.getByRole("region", { name: "Project filters" });
+    const workspace = screen.getByRole("complementary", { name: "Workspace" });
+    const results = screen.getByRole("region", { name: "Project Results" });
+
+    expect(filters.parentElement).toBe(dashboard);
+    expect(filters.nextElementSibling).toBe(workspace.parentElement);
+    expect(workspace.parentElement).toBe(results.parentElement?.parentElement);
+  });
+
+  it("shows grouped and ungrouped projects in the workspace navigation", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "g1", name: "Design", projectCount: 1, canManage: true }]);
+    listProjects.mockResolvedValue(reply([
+      makeProject({ id: "p1", name: "Grouped", groupId: "g1" }),
+      makeProject({ id: "p2", name: "Loose" }),
+    ]));
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Grouped" })).toBeInTheDocument();
+    const workspaceNav = within(screen.getByRole("navigation", { name: "Workspace projects" }));
+    expect(workspaceNav.getByRole("button", { name: "Show projects in Design" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Design/ })).toContainElement(screen.getByRole("heading", { name: "Grouped" }));
+    expect(screen.getByRole("region", { name: /Ungrouped/ })).toContainElement(screen.getByRole("heading", { name: "Loose" }));
+
+    await userEvent.click(workspaceNav.getByRole("button", { name: "Show projects in Design" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/?group=g1");
+    expect(screen.getByRole("heading", { name: "Grouped" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Loose" })).not.toBeInTheDocument();
+  });
+
+  it("shows disabled management options for a public project's group to other users", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "shared", name: "Shared group", projectCount: 1, canManage: false }]);
+    listProjects.mockResolvedValue(reply([makeProject({
+      id: "public-project",
+      name: "Public project",
+      groupId: "shared",
+      visibility: "public",
+      owner: { id: "u2", displayName: "Grace Hopper" },
+      access: READ_ONLY,
+    })]));
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Public project" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Shared group/ })).toContainElement(screen.getByRole("heading", { name: "Public project" }));
+
+    const workspaceNav = within(screen.getByRole("navigation", { name: "Workspace projects" }));
+    await userEvent.click(workspaceNav.getByRole("button", { name: "More options for Shared group" }));
+    const menu = screen.getByRole("menu", { name: "More options for Shared group" });
+    expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeDisabled();
+    expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+
+    await userEvent.click(workspaceNav.getByRole("button", { name: "Show projects in Shared group" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/?group=shared");
+  });
+
+  it("keeps New group fixed below the scrollable workspace list and refreshes the sidebar", async () => {
+    let groups: { id: string; name: string; projectCount: number; canManage: boolean }[] = [];
+    vi.mocked(projectsApi.listProjectGroups).mockImplementation(async () => groups);
+    vi.mocked(projectsApi.createProjectGroup).mockImplementation(async (name) => {
+      const created = { id: "new-group", name, projectCount: 0, canManage: true };
+      groups = [created];
+      return created;
+    });
+    renderPage();
+    await screen.findByText("You have no projects yet.");
+
+    const workspace = screen.getByRole("complementary", { name: "Workspace" });
+    const workspaceNav = within(workspace).getByRole("navigation", { name: "Workspace projects" });
+    expect(within(workspace).getByRole("button", { name: "Create group" })).toBeInTheDocument();
+    const newGroupButton = within(workspace).getByRole("button", { name: "New group" });
+    expect(workspaceNav).toHaveClass("min-h-0", "overflow-y-auto");
+    expect(workspaceNav.nextElementSibling).toContainElement(newGroupButton);
+    expect(newGroupButton.parentElement).toHaveClass("shrink-0");
+
+    await userEvent.click(newGroupButton);
+    const dialog = screen.getByRole("dialog", { name: "Create project group" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Group name/ }), "Research");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create group" }));
+
+    expect(projectsApi.createProjectGroup).toHaveBeenCalledWith("Research");
+    expect(await within(screen.getByRole("navigation", { name: "Workspace projects" })).findByRole("button", { name: "Show projects in Research" })).toBeInTheDocument();
+    expect(await screen.findByText("Created group “Research”.")).toBeInTheDocument();
+  });
+
+  it("renames a group from its more options menu", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "g1", name: "Design", projectCount: 2, canManage: true }]);
+    vi.mocked(projectsApi.updateProjectGroup).mockResolvedValue({ id: "g1", name: "Product Design", projectCount: 2, canManage: true });
+    renderPage();
+
+    await userEvent.click((await screen.findAllByRole("button", { name: "More options for Design" }))[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename project group" });
+    const name = within(dialog).getByRole("textbox", { name: /Group name/ });
+    expect(name).toHaveValue("Design");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Product Design");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save group" }));
+
+    expect(projectsApi.updateProjectGroup).toHaveBeenCalledWith("g1", "Product Design");
+    expect(await screen.findByText("Renamed group to “Product Design”.")).toBeInTheDocument();
+  });
+
+  it("deletes a group from its more options menu and leaves its projects ungrouped", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "g1", name: "Design", projectCount: 2, canManage: true }]);
+    vi.mocked(projectsApi.deleteProjectGroup).mockResolvedValue({ deleted: true });
+    renderPage("/?group=g1");
+
+    await userEvent.click((await screen.findAllByRole("button", { name: "More options for Design" }))[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete project group" });
+    expect(within(dialog).getByText(/2 projects will become ungrouped/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete group" }));
+
+    expect(projectsApi.deleteProjectGroup).toHaveBeenCalledWith("g1");
+    expect(await screen.findByText("Deleted group “Design”. Its projects are now ungrouped.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).not.toHaveTextContent("group=g1"));
+  });
+
   it("hides the results scroller while project shimmer placeholders are loading", async () => {
     let finishLoading!: (result: ReturnType<typeof reply>) => void;
     listProjects.mockReturnValue(new Promise<ReturnType<typeof reply>>((resolve) => {
@@ -98,7 +221,7 @@ describe("listing", () => {
     expect(screen.getByLabelText("Loading projects")).toHaveAttribute("aria-busy", "true");
     const card = (await screen.findByRole("heading", { name: "Feather" })).closest("li") as HTMLElement;
     expect(within(card).getByText("Line icons")).toBeInTheDocument();
-    expect(within(card).getByText("Public")).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: "Public project" })).toBeInTheDocument();
     expect(within(card).getByText("Font")).toBeInTheDocument();
     // The small card leaves out the icon count and the date.
     expect(within(card).queryByText(/3 icons/)).not.toBeInTheDocument();
@@ -106,6 +229,19 @@ describe("listing", () => {
     expect(within(card).getByText("You")).toBeInTheDocument();
     expect(within(card).getByText(/Created by/)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Feather" })).toHaveAttribute("href", expect.stringMatching(/^\/projects\/p\d+$/));
+  });
+
+  it("shows a visibility icon on every project card", async () => {
+    listProjects.mockResolvedValue(reply([
+      makeProject({ id: "private1", name: "Private Set", visibility: "private" }),
+      makeProject({ id: "public1", name: "Public Set", visibility: "public" }),
+    ]));
+    renderPage();
+
+    const privateCard = (await screen.findByRole("heading", { name: "Private Set" })).closest("li") as HTMLElement;
+    const publicCard = (await screen.findByRole("heading", { name: "Public Set" })).closest("li") as HTMLElement;
+    expect(within(privateCard).getByRole("img", { name: "Private project" })).toBeInTheDocument();
+    expect(within(publicCard).getByRole("img", { name: "Public project" })).toBeInTheDocument();
   });
 
   it("marks MCP-created projects with an AI icon beside their type badge", async () => {
@@ -279,24 +415,22 @@ describe("private and public", () => {
     expect(types.getByRole("button", { name: "Fonts 2" })).toBeInTheDocument();
   });
 
-  it("groups the projects under Private and Public when All is chosen", async () => {
+  it("shows grouped-workspace projects together regardless of visibility", async () => {
     mix();
     renderPage();
     await screen.findByRole("heading", { name: "Alpha" });
-    const privateSection = screen.getByRole("region", { name: /Private/ });
-    const publicSection = screen.getByRole("region", { name: /Public/ });
-    expect(within(privateSection).getByRole("heading", { name: "Alpha" })).toBeInTheDocument();
-    expect(within(publicSection).getByRole("heading", { name: "Bravo" })).toBeInTheDocument();
-    expect(within(publicSection).getByRole("heading", { name: "Charlie" })).toBeInTheDocument();
-    expect(within(privateSection).queryByRole("heading", { name: "Bravo" })).not.toBeInTheDocument();
+    const ungrouped = screen.getByRole("region", { name: /Ungrouped/ });
+    expect(within(ungrouped).getByRole("heading", { name: "Alpha" })).toBeInTheDocument();
+    expect(within(ungrouped).getByRole("heading", { name: "Bravo" })).toBeInTheDocument();
+    expect(within(ungrouped).getByRole("heading", { name: "Charlie" })).toBeInTheDocument();
   });
 
-  it("shows only the chosen kind, in one list, without section headings", async () => {
+  it("filters by visibility within the workspace section", async () => {
     mix();
     renderPage("/?scope=public");
     await screen.findByRole("heading", { name: "Bravo" });
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /Private/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Ungrouped/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Charlie" })).toBeInTheDocument();
   });
 
@@ -308,60 +442,33 @@ describe("private and public", () => {
     expect(screen.getByRole("heading", { name: "Charlie" })).toBeInTheDocument();
   });
 
-  it("leaves out a section with no projects", async () => {
+  it("shows projects in the ungrouped section when they have no group", async () => {
     listProjects.mockResolvedValue(reply([makeProject({ id: "b", name: "Bravo", visibility: "public" })]));
     renderPage();
     await screen.findByRole("heading", { name: "Bravo" });
-    expect(screen.queryByRole("region", { name: /Private/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Ungrouped/ })).toBeInTheDocument();
   });
 
-  it("shows a separate show-more button for each section with more than eight projects", async () => {
-    const projects = [
-      ...Array.from({ length: 17 }, (_, index) => makeProject({ id: `private-${index}`, name: `Private Project ${index}`, visibility: "private" })),
-      ...Array.from({ length: 10 }, (_, index) => makeProject({ id: `public-${index}`, name: `Public Project ${index}`, visibility: "public" })),
-    ];
-    listProjects.mockResolvedValue(reply(projects));
+  it("shows four projects per group and uses See all to open the full group", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "g1", name: "Design", projectCount: 5, canManage: true }]);
+    listProjects.mockResolvedValue(reply([
+      ...Array.from({ length: 6 }, (_, index) => makeProject({ id: `loose-${index}`, name: `Loose Project ${index}` })),
+      ...Array.from({ length: 5 }, (_, index) => makeProject({ id: `design-${index}`, name: `Design Project ${index}`, groupId: "g1" })),
+    ]));
     renderPage();
 
-    const privateSection = await screen.findByRole("region", { name: /Private/ });
-    const publicSection = screen.getByRole("region", { name: /Public/ });
+    const ungrouped = await screen.findByRole("region", { name: /Ungrouped/ });
+    const design = screen.getByRole("region", { name: /Design/ });
+    expect(within(ungrouped).getAllByRole("heading", { name: /^Loose Project \d+$/ })).toHaveLength(4);
+    expect(within(design).getAllByRole("heading", { name: /^Design Project \d+$/ })).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /Show .* more projects|Show Less Projects/i })).not.toBeInTheDocument();
 
-    const privateCards = () => within(privateSection).getAllByRole("heading", { name: /^Private Project \d+$/ });
-    const publicCards = () => within(publicSection).getAllByRole("heading", { name: /^Public Project \d+$/ });
-    expect(privateCards()).toHaveLength(8);
-    expect(publicCards()).toHaveLength(8);
-
-    const privateMore = within(privateSection).getByRole("button", { name: "Show 9 more projects" });
-    const publicMore = within(publicSection).getByRole("button", { name: "Show 2 more projects" });
-    await userEvent.click(privateMore);
-
-    expect(privateCards()).toHaveLength(17);
-    const privateLess = within(privateSection).getByRole("button", { name: "Show less projects" });
-    expect(privateLess).toBeInTheDocument();
-    expect(publicCards()).toHaveLength(8);
-    expect(publicMore).toBeInTheDocument();
-
-    await userEvent.click(privateLess);
-    expect(privateCards()).toHaveLength(8);
-    expect(within(privateSection).getByRole("button", { name: "Show 9 more projects" })).toBeInTheDocument();
-
-    await userEvent.click(publicMore);
-    expect(publicCards()).toHaveLength(10);
-    expect(within(publicSection).getByRole("button", { name: "Show less projects" })).toBeInTheDocument();
+    await userEvent.click(within(ungrouped).getByRole("button", { name: /See all Ungrouped/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/?group=ungrouped");
+    expect(within(ungrouped).getAllByRole("heading", { name: /^Loose Project \d+$/ })).toHaveLength(6);
   });
 
-  it("does not show a show-more button when a section has exactly eight projects", async () => {
-    const projects = Array.from({ length: 8 }, (_, index) => makeProject({ id: `private-${index}`, name: `Private Project ${index}`, visibility: "private" }));
-    listProjects.mockResolvedValue(reply(projects));
-    renderPage();
-
-    const privateSection = await screen.findByRole("region", { name: /Private/ });
-
-    expect(within(privateSection).getAllByRole("heading", { name: /^Private Project \d+$/ })).toHaveLength(8);
-    expect(within(privateSection).queryByRole("button", { name: /Show .* more projects/ })).not.toBeInTheDocument();
-  });
-
-  it("shows two rows at each responsive grid breakpoint and updates when the viewport changes", async () => {
+  it("keeps group previews at four projects across viewport widths", async () => {
     const originalWidth = window.innerWidth;
     window.innerWidth = 375;
     const projects = Array.from({ length: 13 }, (_, index) => makeProject({ id: `private-${index}`, name: `Private Project ${index}`, visibility: "private" }));
@@ -369,15 +476,15 @@ describe("private and public", () => {
 
     try {
       renderPage();
-      const privateSection = await screen.findByRole("region", { name: /Private/ });
+      const privateSection = await screen.findByRole("region", { name: /Ungrouped/ });
       const privateCards = () => within(privateSection).getAllByRole("heading", { name: /^Private Project \d+$/ });
-      const expectedPerRowCount = [[375, 4], [768, 6], [1024, 8], [1280, 10]] as const;
+      const viewportWidths = [375, 768, 1024, 1280, 1440];
 
-      for (const [width, visible] of expectedPerRowCount) {
+      for (const width of viewportWidths) {
         window.innerWidth = width;
         fireEvent(window, new Event("resize"));
-        await waitFor(() => expect(privateCards()).toHaveLength(visible));
-        expect(within(privateSection).getByRole("button", { name: `Show ${13 - visible} more projects` })).toBeInTheDocument();
+        await waitFor(() => expect(privateCards()).toHaveLength(4));
+        expect(within(privateSection).queryByRole("button", { name: /Show .* more projects|Show Less Projects/i })).not.toBeInTheDocument();
       }
     } finally {
       window.innerWidth = originalWidth;
@@ -562,13 +669,13 @@ describe("creating a project", () => {
   const open = async () => {
     renderPage();
     await screen.findByText("You have no projects yet.");
-    await userEvent.click(screen.getAllByRole("button", { name: "New project" })[0] as HTMLElement);
-    return screen.getByRole("dialog", { name: "New project" });
+    await userEvent.click(screen.getAllByRole("button", { name: /New project/i })[0] as HTMLElement);
+    return screen.getByRole("dialog", { name: /New project/i });
   };
 
   it("validates before sending", async () => {
     const dialog = await open();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: /Create project/i }));
     expect(within(dialog).getByText("Enter a name.")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
     expect(projectsApi.createProject).not.toHaveBeenCalled();
@@ -603,6 +710,21 @@ describe("creating a project", () => {
     expect(screen.getByText("Project page")).toBeInTheDocument();
   });
 
+  it("creates the project in the selected group", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([
+      { id: "g1", name: "Design", projectCount: 0, canManage: true },
+      { id: "g2", name: "Someone else's group", projectCount: 1, canManage: false },
+    ]);
+    vi.mocked(projectsApi.createProject).mockResolvedValue(makeDetail({ id: "new2", name: "Grouped" }));
+    const dialog = await open();
+    expect(within(dialog).queryByRole("option", { name: "Someone else's group" })).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Name/ }), "Grouped");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Group" }), "g1");
+    await userEvent.click(within(dialog).getByRole("button", { name: /Create project/i }));
+
+    expect(projectsApi.createProject).toHaveBeenCalledWith(expect.objectContaining({ name: "Grouped", groupId: "g1" }));
+  });
+
   it("keeps the dialog open and shows the server's message when saving fails", async () => {
     vi.mocked(projectsApi.createProject).mockRejectedValue(new ApiError("Invalid input (prefix): use 1-20 letters"));
     const dialog = await open();
@@ -625,7 +747,8 @@ describe("project actions", () => {
     listProjects.mockResolvedValue(reply([mine()]));
     renderPage();
     const menu = await menuFor("Mine");
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit details", "Duplicate", "Mark as draft", "Delete"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit Details", "Duplicate", "Make Public", "Mark as Draft", "Delete"]);
+    expect(within(menu).queryByRole("menuitem", { name: "Move to group" })).not.toBeInTheDocument();
   });
 
   it("offers Share Project only on public projects", async () => {

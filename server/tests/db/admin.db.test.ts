@@ -6,6 +6,7 @@ import ApiToken from "../../src/models/ApiToken.js";
 import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
 import Project from "../../src/models/Project.js";
+import ProjectGroup from "../../src/models/ProjectGroup.js";
 import User from "../../src/models/User.js";
 import { SVG, hasDatabase, startHarness, type TestUser } from "./harness.js";
 
@@ -88,7 +89,8 @@ describe("admin routes (HTTP, throwaway database)", { skip: hasDatabase ? false 
 
     it("deletes a user with their projects, icons, versions and tokens", async () => {
       const victim = await h.makeUser("victim");
-      const p = await makeProject(victim.token, "Doomed");
+      const group = await h.call(victim.token, "POST", "/api/projects/groups", { name: "Doomed group" });
+      const p = await h.call(victim.token, "POST", "/api/projects", { name: "Doomed", groupId: group.body.id }).then((response) => response.body);
       const icon = await addIcon(p.id, "x");
       await IconVersion.create({ iconId: icon._id, svg: SVG(), byteSize: 60 });
       await ApiToken.create({ userId: victim.id, name: "t", tokenHash: "victim-hash", prefix: "isv_vvvv" });
@@ -101,13 +103,15 @@ describe("admin routes (HTTP, throwaway database)", { skip: hasDatabase ? false 
       assert.equal(await Icon.countDocuments({ projectId: p.id }), 0);
       assert.equal(await IconVersion.countDocuments({ iconId: icon._id }), 0);
       assert.equal(await ApiToken.countDocuments({ userId: victim.id }), 0);
+      assert.equal(await ProjectGroup.countDocuments({ ownerId: victim.id }), 0);
       // Their old session no longer works.
       assert.equal((await h.call(victim.token, "GET", "/api/projects")).status, 401);
     });
 
     it("hands the projects to another user instead when asked", async () => {
       const leaver = await h.makeUser("leaver");
-      const p = await makeProject(leaver.token, "Kept");
+      const group = await h.call(leaver.token, "POST", "/api/projects/groups", { name: "Leaver group" });
+      const p = await h.call(leaver.token, "POST", "/api/projects", { name: "Kept", groupId: group.body.id }).then((response) => response.body);
       await addIcon(p.id, "keep");
 
       const r = await h.call(admin.token, "DELETE", `/api/admin/users/${leaver.id}`, { transferTo: bob.id });
@@ -115,6 +119,8 @@ describe("admin routes (HTTP, throwaway database)", { skip: hasDatabase ? false 
       assert.equal(r.body.transferredProjects, 1);
       assert.equal(r.body.deletedProjects, 0);
       assert.equal((await Project.findById(p.id))?.ownerId.toString(), bob.id);
+      assert.equal((await Project.findById(p.id))?.groupId, null);
+      assert.equal(await ProjectGroup.countDocuments({ ownerId: leaver.id }), 0);
       assert.equal(await Icon.countDocuments({ projectId: p.id }), 1);
       const asBob = await h.call(bob.token, "GET", `/api/projects/${p.id}`);
       assert.equal(asBob.body.access.canEdit, true);
@@ -123,10 +129,13 @@ describe("admin routes (HTTP, throwaway database)", { skip: hasDatabase ? false 
 
   describe("moving one project", () => {
     it("moves it to another owner, who then has full control and the old owner does not", async () => {
-      const p = await makeProject(ada.token, "Moving");
+      const group = await h.call(ada.token, "POST", "/api/projects/groups", { name: "Ada group" });
+      const p = await h.call(ada.token, "POST", "/api/projects", { name: "Moving", groupId: group.body.id }).then((response) => response.body);
       const r = await h.call(admin.token, "POST", `/api/admin/projects/${p.id}/transfer`, { userId: bob.id });
       assert.equal(r.status, 200, JSON.stringify(r.body));
       assert.equal(r.body.owner.id, bob.id);
+      assert.equal(r.body.groupId, null);
+      assert.equal((await Project.findById(p.id))?.groupId, null);
       assert.equal((await h.call(bob.token, "PATCH", `/api/projects/${p.id}`, { name: "Bob's now" })).status, 200);
       assert.equal((await h.call(ada.token, "GET", `/api/projects/${p.id}`)).status, 404);
     });

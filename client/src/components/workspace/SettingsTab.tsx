@@ -2,7 +2,8 @@
 import { Archive, ArchiveRestore, BookOpen, Copy, Download, FileArchive, Globe, Lock, Save, Trash2, Type, UserCog, Shapes } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useNavigate } from "react-router-dom";
-import { deleteProject, exportProject, updateProject } from "../../api/projects";
+import { deleteProject, exportProject, listProjectGroups, updateProject } from "../../api/projects";
+import type { ProjectGroup } from "../../api/types";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useWorkspace } from "../../context/workspaceContext";
@@ -14,7 +15,7 @@ import TransferProjectDialog from "../admin/TransferProjectDialog";
 import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import Dialog from "../ui/Dialog";
-import { TextAreaField, TextField } from "../ui/Fields";
+import { SelectField, TextAreaField, TextField } from "../ui/Fields";
 import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
 
 const card = "rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6";
@@ -24,7 +25,7 @@ export default function SettingsTab() {
   const { showToast } = useToast();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  const groupId = useId();
+  const controlId = useId();
   const canManage = project.access.canManage;
   const canEdit = project.access.canEdit;
   const isAdmin = currentUser?.role === "admin";
@@ -34,6 +35,8 @@ export default function SettingsTab() {
   const [prefix, setPrefix] = useState(project.prefix);
   const [color, setColor] = useState(project.color);
   const [visibility, setVisibility] = useState(project.visibility);
+  const [groupId, setGroupId] = useState(project.groupId ?? "");
+  const [groups, setGroups] = useState<ProjectGroup[]>([]);
   const [errors, setErrors] = useState<ProjectFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -47,12 +50,21 @@ export default function SettingsTab() {
     prefix: project.prefix,
     color: project.color,
     visibility: project.visibility,
+    groupId: project.groupId ?? "",
   });
   const bypassNavigation = useRef(false);
+  const ownsProject = project.owner.id === currentUser?.id;
 
-  const dirty = name !== savedValues.name || description !== savedValues.description || prefix !== savedValues.prefix || color.toLowerCase() !== savedValues.color.toLowerCase() || visibility !== savedValues.visibility;
+  const dirty = name !== savedValues.name || description !== savedValues.description || prefix !== savedValues.prefix || color.toLowerCase() !== savedValues.color.toLowerCase() || visibility !== savedValues.visibility || groupId !== savedValues.groupId;
   const blocker = useBlocker(() => dirty && canManage && !bypassNavigation.current);
   const isFont = project.purpose === "font";
+
+  useEffect(() => {
+    if (!canManage || !ownsProject) return;
+    listProjectGroups()
+      .then(setGroups)
+      .catch(() => setGroups([]));
+  }, [canManage, ownsProject]);
 
   useEffect(() => {
     if (!dirty || !canManage) return;
@@ -71,18 +83,20 @@ export default function SettingsTab() {
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await updateProject(project.id, { name: name.trim(), description: description.trim(), prefix: prefix.trim().toLowerCase(), color, visibility });
+      const saved = await updateProject(project.id, { name: name.trim(), description: description.trim(), prefix: prefix.trim().toLowerCase(), color, visibility, groupId: groupId || null });
       setName(saved.name);
       setDescription(saved.description);
       setPrefix(saved.prefix);
       setColor(saved.color);
       setVisibility(saved.visibility);
+      setGroupId(saved.groupId ?? "");
       setSavedValues({
         name: saved.name,
         description: saved.description,
         prefix: saved.prefix,
         color: saved.color,
         visibility: saved.visibility,
+        groupId: saved.groupId ?? "",
       });
       refreshProject();
       showToast(`Saved “${saved.name}”.`, "success");
@@ -201,12 +215,26 @@ export default function SettingsTab() {
             <div className="grid gap-5 sm:grid-cols-2">
               <TextField label="CSS / Symbol Prefix" value={prefix} maxLength={20} autoComplete="off" spellCheck={false} disabled={!canManage} hint="Used in icon ids and CSS classes, for example feather-arrow-left." error={errors.prefix} onChange={(event) => setPrefix(event.target.value)} />
               <fieldset disabled={!canManage} className="disabled:opacity-60">
-                <ColorSwatches legend="Accent Colour" name={`${groupId}-color`} value={color} onChange={setColor} colors={PROJECT_COLORS} />
+                <ColorSwatches legend="Accent Colour"                 name={`${controlId}-color`} value={color} onChange={setColor} colors={PROJECT_COLORS} />
               </fieldset>
             </div>
+            {ownsProject && (
+              <SelectField
+                label="Project group"
+                value={groupId}
+                onChange={(event) => setGroupId(event.target.value)}
+                disabled={!canManage}
+                hint="Organize this project in a workspace group, or leave it ungrouped."
+              >
+                <option value="">Ungrouped</option>
+                {groups.filter((group) => group.canManage).map((group) => (
+                  <option key={group.id} value={group.id}>{group.name}</option>
+                ))}
+              </SelectField>
+            )}
             <RadioCardGroup
               legend="Who Can See It"
-              name={`${groupId}-visibility`}
+              name={`${controlId}-visibility`}
               value={visibility}
               onChange={setVisibility}
               disabled={!canManage}

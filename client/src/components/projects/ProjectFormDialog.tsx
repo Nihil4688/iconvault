@@ -2,12 +2,12 @@
 import { Globe, Lock } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { createProject, listProjects, updateProject } from "../../api/projects";
-import type { ProjectDetail, ProjectPurpose, ProjectSummary, ProjectVisibility } from "../../api/types";
+import type { ProjectDetail, ProjectGroup, ProjectPurpose, ProjectSummary, ProjectVisibility } from "../../api/types";
 import { PROJECT_COLORS, suggestPrefix, validateProjectForm, type ProjectFormErrors } from "../../lib/projectForm";
 import { Button } from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import DialogFooter from "../ui/DialogFooter";
-import { TextAreaField, TextField } from "../ui/Fields";
+import { SelectField, TextAreaField, TextField } from "../ui/Fields";
 import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
 
 type ProjectFormDialogProps = {
@@ -15,19 +15,20 @@ type ProjectFormDialogProps = {
   mode: "create" | "edit";
   // The project being edited (edit mode only).
   project?: ProjectSummary | undefined;
+  groups: ProjectGroup[];
   onClose: () => void;
   onSaved: (project: ProjectDetail) => void;
 };
 
-export default function ProjectFormDialog({ open, mode, project, onClose, onSaved }: ProjectFormDialogProps) {
+export default function ProjectFormDialog({ open, mode, project, groups, onClose, onSaved }: ProjectFormDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} dismissOnBackdrop={false} title={mode === "create" ? "New Project" : "Edit Project"} description={mode === "create" ? "A project holds your icons, folders and builds." : undefined}>
-      <ProjectForm mode={mode} project={project} onClose={onClose} onSaved={onSaved} />
+      <ProjectForm mode={mode} project={project} groups={groups} onClose={onClose} onSaved={onSaved} />
     </Dialog>
   );
 }
 
-function ProjectForm({ mode, project, onClose, onSaved }: Omit<ProjectFormDialogProps, "open">) {
+function ProjectForm({ mode, project, groups, onClose, onSaved }: Omit<ProjectFormDialogProps, "open">) {
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [prefix, setPrefix] = useState(project?.prefix ?? "icon");
@@ -35,12 +36,13 @@ function ProjectForm({ mode, project, onClose, onSaved }: Omit<ProjectFormDialog
   const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]?.value ?? "#2563eb");
   const [purpose, setPurpose] = useState<ProjectPurpose>(project?.purpose ?? "sprite");
   const [visibility, setVisibility] = useState<ProjectVisibility>(project?.visibility ?? "private");
+  const [groupId, setGroupId] = useState("");
   const [errors, setErrors] = useState<ProjectFormErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [existingNames, setExistingNames] = useState<string[] | null>(mode === "create" ? null : []);
   const [namesLoadFailed, setNamesLoadFailed] = useState(false);
-  const groupId = useId();
+  const fieldGroupId = useId();
 
   useEffect(() => {
     if (mode !== "create") return;
@@ -85,7 +87,9 @@ function ProjectForm({ mode, project, onClose, onSaved }: Omit<ProjectFormDialog
     setServerError(null);
     try {
       const common = { name: name.trim(), description: description.trim(), prefix: prefix.trim().toLowerCase(), color, visibility };
-      const saved = mode === "create" || !project ? await createProject({ ...common, purpose }) : await updateProject(project.id, common);
+      const saved = mode === "create" || !project
+        ? await createProject({ ...common, purpose, ...(groupId ? { groupId } : {}) })
+        : await updateProject(project.id, common);
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -128,10 +132,16 @@ function ProjectForm({ mode, project, onClose, onSaved }: Omit<ProjectFormDialog
           setPrefixEdited(true);
         }}
       />
-      <ColorSwatches legend="Accent Color" name={`${groupId}-color`} value={color} onChange={setColor} colors={PROJECT_COLORS} />
+      <ColorSwatches legend="Accent Color" name={`${fieldGroupId}-color`} value={color} onChange={setColor} colors={PROJECT_COLORS} />
+      {mode === "create" && (
+        <SelectField label="Group" value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+          <option value="">Ungrouped</option>
+          {groups.filter((group) => group.canManage).map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        </SelectField>
+      )}
       <RadioCardGroup
         legend="Type"
-        name={`${groupId}-purpose`}
+        name={`${fieldGroupId}-purpose`}
         value={purpose}
         onChange={setPurpose}
         disabled={mode === "edit"}
@@ -143,7 +153,7 @@ function ProjectForm({ mode, project, onClose, onSaved }: Omit<ProjectFormDialog
       />
       <RadioCardGroup
         legend="Who Can See It"
-        name={`${groupId}-visibility`}
+        name={`${fieldGroupId}-visibility`}
         value={visibility}
         onChange={setVisibility}
         options={[

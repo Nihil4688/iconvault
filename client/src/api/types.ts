@@ -17,9 +17,11 @@ export type ProjectAccess = {
 export type SampleIcon = { id: string; name: string; svg: string };
 
 export type ProjectOwner = { id: string; displayName: string; email?: string };
+export type ProjectGroup = { id: string; name: string; projectCount: number; canManage: boolean };
 
 export type ProjectSummary = {
   id: string;
+  groupId: string | null;
   name: string;
   description: string;
   prefix: string;
@@ -61,6 +63,7 @@ export type CreateProjectInput = {
   color?: string;
   purpose?: ProjectPurpose;
   visibility?: ProjectVisibility;
+  groupId?: string | null;
 };
 
 // Purpose cannot change after creation.

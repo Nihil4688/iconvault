@@ -1,7 +1,7 @@
 // Project operations: list (with the icon counts and sample icons the dashboard shows), detail, create, update, delete with cascade, and duplicate.
 import mongoose, { type HydratedDocument, type Types } from "mongoose";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
-import { ConflictError } from "../lib/errors.js";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { isFontCodepoint } from "../lib/codepoint.js";
 import { describeAccess, type AccessFlags } from "../lib/permissions.js";
 import type { CreateProjectInput, ListProjectsQuery, UpdateProjectInput } from "../lib/validation.js";
@@ -9,6 +9,7 @@ import ActivityLog from "../models/ActivityLog.js";
 import Folder from "../models/Folder.js";
 import Icon from "../models/Icon.js";
 import Project, { type ProjectDoc } from "../models/Project.js";
+import ProjectGroup from "../models/ProjectGroup.js";
 import User from "../models/User.js";
 import { assertProjectRoom } from "../lib/quotas.js";
 import { deleteIconsAndVersions } from "./cascade.js";
@@ -18,13 +19,14 @@ import { deleteSpriteBuilds } from "./spriteHistory.js";
 type Id = Types.ObjectId;
 type ProjectLike = Pick<
   HydratedDocument<ProjectDoc>,
-  "_id" | "ownerId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
+  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
 >;
 
 export type SampleIcon = { id: string; name: string; svg: string };
 
 export type ProjectSummary = {
   id: string;
+  groupId: string | null;
   name: string;
   description: string;
   prefix: string;
@@ -66,8 +68,14 @@ function serialize(
   iconCount: number,
   sampleIcons: SampleIcon[],
 ): ProjectSummary {
+  const canSeeGroup =
+    actor.isAdmin ||
+    String(project.ownerId) === actor.id ||
+    ((project.visibility ?? "private") === "public" && (project.isArchived ?? false) === false);
+
   return {
     id: String(project._id),
+    groupId: canSeeGroup && project.groupId ? String(project.groupId) : null,
     name: project.name,
     description: project.description ?? "",
     prefix: project.prefix ?? "icon",
@@ -176,6 +184,73 @@ export async function listProjects(actor: SignedInActor, query: ListProjectsQuer
   return { projects: items.slice(start, start + query.limit), total: items.length, page: query.page, limit: query.limit };
 }
 
+export async function listProjectGroups(actor: SignedInActor) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  const publicGroupIds = actor.isAdmin
+    ? []
+    : await Project.distinct("groupId", { visibility: "public", isArchived: { $ne: true }, groupId: { $ne: null } });
+  const groupFilter = actor.isAdmin
+    ? {}
+    : { $or: [{ ownerId }, { _id: { $in: publicGroupIds } }] };
+  const groups = await ProjectGroup.find(groupFilter).sort({ name: 1, _id: 1 }).lean();
+  const groupIds = groups.map((group) => group._id);
+  const projectFilter: Record<string, unknown> = { groupId: { $in: groupIds } };
+  if (!actor.isAdmin) {
+    projectFilter.$or = [
+      { ownerId },
+      { visibility: "public", isArchived: { $ne: true } },
+    ];
+  }
+  const counts = groupIds.length
+    ? await Project.aggregate<{ _id: Id; count: number }>([
+        { $match: projectFilter },
+        { $group: { _id: "$groupId", count: { $sum: 1 } } },
+      ])
+    : [];
+  const countById = new Map(counts.map((row) => [String(row._id), row.count]));
+  return groups.map((group) => ({
+    id: String(group._id),
+    name: group.name,
+    projectCount: countById.get(String(group._id)) ?? 0,
+    canManage: String(group.ownerId) === actor.id,
+  }));
+}
+
+export async function createProjectGroup(actor: SignedInActor, name: string) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  const nameKey = name.toLowerCase();
+  const existing = await ProjectGroup.findOne({ ownerId, nameKey }).select({ name: 1 }).lean();
+  if (existing) throw new ConflictError(`Group name "${existing.name}" already exists.`);
+  const group = await ProjectGroup.create({ ownerId, name, nameKey });
+  return { id: String(group._id), name: group.name, projectCount: 0, canManage: true };
+}
+
+export async function updateProjectGroup(actor: SignedInActor, groupId: Id, name: string) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  const group = await ProjectGroup.findOne({ _id: groupId, ownerId });
+  if (!group) throw new NotFoundError("Project group not found.");
+
+  const nameKey = name.toLowerCase();
+  const duplicate = await ProjectGroup.findOne({ ownerId, _id: { $ne: group._id }, nameKey }).select({ name: 1 }).lean();
+  if (duplicate) throw new ConflictError(`Group name "${duplicate.name}" already exists.`);
+
+  group.name = name;
+  group.nameKey = nameKey;
+  await group.save();
+  const projectCount = await Project.countDocuments({ ownerId, groupId: group._id });
+  return { id: String(group._id), name: group.name, projectCount, canManage: true };
+}
+
+export async function deleteProjectGroup(actor: SignedInActor, groupId: Id) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  const group = await ProjectGroup.findOne({ _id: groupId, ownerId }).select({ _id: 1 }).lean();
+  if (!group) throw new NotFoundError("Project group not found.");
+
+  await Project.updateMany({ ownerId, groupId: group._id }, { $set: { groupId: null } });
+  await ProjectGroup.deleteOne({ _id: group._id, ownerId });
+  return { deleted: true };
+}
+
 export async function getProjectDetail(project: HydratedDocument<ProjectDoc>, actor: SignedInActor) {
   const [owners, stats, folderCount, trashCount, legacyMcpActivity] = await Promise.all([
     ownerSummaries([project.ownerId], actor),
@@ -203,16 +278,33 @@ export async function getProjectDetail(project: HydratedDocument<ProjectDoc>, ac
 
 export async function createProject(actor: SignedInActor, input: CreateProjectInput, createdVia: "manual" | "mcp" = "manual") {
   await assertProjectRoom(actor.id);
+  if (input.groupId && !(await ProjectGroup.exists({ _id: input.groupId, ownerId: actor.id }))) {
+    throw new BadRequestError("Group does not exist.");
+  }
   const name = input.name.trim();
   const duplicate = await Project.findOne({ ownerId: new mongoose.Types.ObjectId(actor.id), name: new RegExp(`^${escapeRegExp(name)}$`, "i") }).select({ name: 1 }).lean();
   if (duplicate) {
     throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
   }
-  const project = await Project.create({ ...input, createdVia, ownerId: new mongoose.Types.ObjectId(actor.id) });
+  const { groupId, ...projectInput } = input;
+  const project = await Project.create({
+    ...projectInput,
+    ...(groupId !== undefined ? { groupId: groupId ? new mongoose.Types.ObjectId(groupId) : null } : {}),
+    createdVia,
+    ownerId: new mongoose.Types.ObjectId(actor.id),
+  });
   return getProjectDetail(project, actor);
 }
 
 export async function updateProject(project: HydratedDocument<ProjectDoc>, input: UpdateProjectInput, actor: SignedInActor) {
+  if (input.groupId !== undefined) {
+    if (String(project.ownerId) !== actor.id) {
+      throw new ForbiddenError("Only the project owner can change its group.");
+    }
+    if (input.groupId && !(await ProjectGroup.exists({ _id: input.groupId, ownerId: actor.id }))) {
+      throw new BadRequestError("Group does not exist.");
+    }
+  }
   if (input.name !== undefined) {
     const name = input.name.trim();
     const duplicate = await Project.findOne({ ownerId: project.ownerId, _id: { $ne: project._id }, name: new RegExp(`^${escapeRegExp(name)}$`, "i") }).select({ name: 1 }).lean();

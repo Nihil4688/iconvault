@@ -1,10 +1,30 @@
 // Projects API: list, create, read, update, delete, duplicate, export and import. All calls need a signed-in user.
 import { http } from "./http";
 import { filenameFromDisposition } from "./icons";
-import type { CreateProjectInput, DownloadedFile, ListProjectsParams, ProjectDetail, ProjectImportResult, ProjectList, UpdateProjectInput } from "./types";
+import type { CreateProjectInput, DownloadedFile, ListProjectsParams, ProjectDetail, ProjectGroup, ProjectImportResult, ProjectList, UpdateProjectInput } from "./types";
 
 export async function listProjects(params: ListProjectsParams = {}): Promise<ProjectList> {
   const { data } = await http.get<ProjectList>("/api/projects", { params });
+  return data;
+}
+
+export async function listProjectGroups(): Promise<ProjectGroup[]> {
+  const { data } = await http.get<{ groups: ProjectGroup[] }>("/api/projects/groups");
+  return data.groups;
+}
+
+export async function createProjectGroup(name: string): Promise<ProjectGroup> {
+  const { data } = await http.post<ProjectGroup>("/api/projects/groups", { name });
+  return data;
+}
+
+export async function updateProjectGroup(groupId: string, name: string): Promise<ProjectGroup> {
+  const { data } = await http.patch<ProjectGroup>(`/api/projects/groups/${encodeURIComponent(groupId)}`, { name });
+  return data;
+}
+
+export async function deleteProjectGroup(groupId: string): Promise<{ deleted: boolean }> {
+  const { data } = await http.delete<{ deleted: boolean }>(`/api/projects/groups/${encodeURIComponent(groupId)}`);
   return data;
 }
 

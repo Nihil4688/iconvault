@@ -98,6 +98,32 @@ describe("http client", () => {
 });
 
 describe("projects API", () => {
+  it("lists and creates project groups", async () => {
+    const calls = intercept((config) => ({
+      data: config.url === "/api/projects/groups" && config.method === "get"
+        ? { groups: [{ id: "g1", name: "Design", projectCount: 2, canManage: true }] }
+        : { id: "g2", name: "Research", projectCount: 0, canManage: true },
+    }));
+
+    await expect(projects.listProjectGroups()).resolves.toEqual([{ id: "g1", name: "Design", projectCount: 2, canManage: true }]);
+    expect(last(calls)).toMatchObject({ method: "get", url: "/api/projects/groups" });
+
+    await projects.createProjectGroup("Research");
+    expect(last(calls)).toMatchObject({ method: "post", url: "/api/projects/groups" });
+    expect(sent(last(calls))).toEqual({ name: "Research" });
+  });
+
+  it("renames and deletes project groups", async () => {
+    const calls = intercept();
+
+    await projects.updateProjectGroup("g1", "Design Systems");
+    expect(last(calls)).toMatchObject({ method: "patch", url: "/api/projects/groups/g1" });
+    expect(sent(last(calls))).toEqual({ name: "Design Systems" });
+
+    await projects.deleteProjectGroup("g1");
+    expect(last(calls)).toMatchObject({ method: "delete", url: "/api/projects/groups/g1" });
+  });
+
   it("lists with query parameters", async () => {
     const calls = intercept();
     await projects.listProjects({ scope: "mine", status: "all", sort: "name", page: 2, limit: 10, search: "feather" });

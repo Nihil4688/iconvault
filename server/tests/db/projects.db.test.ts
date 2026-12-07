@@ -32,6 +32,8 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
   describe("sign-in and validation", () => {
     it("needs a signed-in user for everything", async () => {
       assert.equal((await h.call(null, "GET", "/api/projects")).status, 401);
+      assert.equal((await h.call(null, "GET", "/api/projects/groups")).status, 401);
+      assert.equal((await h.call(null, "POST", "/api/projects/groups", { name: "no session" })).status, 401);
       assert.equal((await h.call(null, "POST", "/api/projects", { name: "x" })).status, 401);
       assert.equal((await h.call("not-a-token", "GET", "/api/projects")).status, 401);
       const p = await makeProject(owner.token);
@@ -190,6 +192,31 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(r.body.projects[1].iconCount, 0);
     });
 
+    it("lists projects with large icon sets without exceeding MongoDB's aggregation sort memory limit", async () => {
+      const project = await makeProject(owner.token, { name: "Large sample sort regression", visibility: "public" });
+      const svg = SVG(" ".repeat(900_000));
+      const projectObjectId = new mongoose.Types.ObjectId(project.id);
+      await Icon.insertMany(
+        Array.from({ length: 40 }, (_, index) => ({
+          projectId: projectObjectId,
+          name: `sample-${String(index).padStart(2, "0")}`,
+          slug: `large-sample-${String(index).padStart(2, "0")}`,
+          svg,
+          byteSize: svg.length,
+          createdAt: new Date(Date.UTC(2020, 0, 1) + index * 1000),
+          updatedAt: new Date(Date.UTC(2020, 0, 1) + index * 1000),
+        })),
+      );
+
+      const response = await h.call(lister().token, "GET", "/api/projects?scope=public&search=Large%20sample%20sort%20regression");
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.equal(response.body.projects[0].iconCount, 40);
+      assert.deepEqual(
+        response.body.projects[0].sampleIcons.map((icon: { name: string }) => icon.name),
+        ["sample-00", "sample-01", "sample-02", "sample-03", "sample-04"],
+      );
+    });
+
     it("pages results", async () => {
       const r = await h.call(lister().token, "GET", "/api/projects?scope=mine&status=all&sort=name&limit=1&page=2");
       assert.equal(r.body.total, 2);
@@ -200,6 +227,83 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     it("refuses nonsense query values", async () => {
       assert.equal((await h.call(owner.token, "GET", "/api/projects?sort=random")).status, 400);
       assert.equal((await h.call(owner.token, "GET", "/api/projects?limit=0")).status, 400);
+    });
+  });
+
+  describe("project groups", () => {
+    it("keeps groups owner-scoped and validates project assignments", async () => {
+      const created = await h.call(owner.token, "POST", "/api/projects/groups", { name: "  Design  " });
+      assert.equal(created.status, 201);
+      assert.equal(created.body.name, "Design");
+
+      const project = await makeProject(owner.token, { name: "Grouped", visibility: "public", groupId: created.body.id });
+      assert.equal(project.groupId, created.body.id);
+      assert.deepEqual((await h.call(owner.token, "GET", "/api/projects/groups")).body.groups, [
+        { id: created.body.id, name: "Design", projectCount: 1, canManage: true },
+      ]);
+      await makeProject(owner.token, { name: "Private grouped", groupId: created.body.id });
+      await makeProject(owner.token, { name: "Private only", groupId: (await h.call(owner.token, "POST", "/api/projects/groups", { name: "Private" })).body.id });
+
+      assert.deepEqual((await h.call(other.token, "GET", "/api/projects/groups")).body.groups, [
+        { id: created.body.id, name: "Design", projectCount: 1, canManage: false },
+      ]);
+      assert.equal((await h.call(other.token, "GET", `/api/projects/${project.id}`)).body.groupId, created.body.id);
+      assert.deepEqual((await h.call(admin.token, "GET", "/api/projects/groups")).body.groups.find((group: { id: string }) => group.id === created.body.id), {
+        id: created.body.id,
+        name: "Design",
+        projectCount: 2,
+        canManage: false,
+      });
+
+      const invalidAssignment = await h.call(other.token, "POST", "/api/projects", { name: "Foreign group", groupId: created.body.id });
+      assert.equal(invalidAssignment.status, 400);
+      assert.equal((await h.call(owner.token, "POST", "/api/projects/groups", { name: "design" })).status, 409);
+
+      const ungrouped = await h.call(owner.token, "PATCH", `/api/projects/${project.id}`, { groupId: null });
+      assert.equal(ungrouped.body.groupId, null);
+      assert.deepEqual((await h.call(owner.token, "GET", "/api/projects/groups")).body.groups[0].projectCount, 1);
+    });
+
+    it("rejects malformed group names", async () => {
+      assert.equal((await h.call(owner.token, "POST", "/api/projects/groups", { name: "" })).status, 400);
+      assert.equal((await h.call(owner.token, "POST", "/api/projects/groups", { name: "x".repeat(51) })).status, 400);
+    });
+
+    it("renames groups and deletes them while leaving their projects ungrouped", async () => {
+      const suffix = new mongoose.Types.ObjectId().toString();
+      const created = await h.call(owner.token, "POST", "/api/projects/groups", { name: `Design ${suffix}` });
+      const project = await makeProject(owner.token, { name: `Grouped ${new mongoose.Types.ObjectId()}`, groupId: created.body.id });
+
+      const renamedName = `Product Design ${suffix}`;
+      const renamed = await h.call(owner.token, "PATCH", `/api/projects/groups/${created.body.id}`, { name: renamedName });
+      assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+      assert.equal(renamed.body.name, renamedName);
+      const groupsAfterRename = (await h.call(owner.token, "GET", "/api/projects/groups")).body.groups;
+      assert.deepEqual(groupsAfterRename.find((group: { id: string }) => group.id === created.body.id), {
+        id: created.body.id,
+        name: renamedName,
+        projectCount: 1,
+      });
+
+      const deleted = await h.call(owner.token, "DELETE", `/api/projects/groups/${created.body.id}`);
+      assert.equal(deleted.status, 200);
+      assert.deepEqual((await h.call(owner.token, "GET", `/api/projects/${project.id}`)).body.groupId, null);
+      const groupsAfterDelete = (await h.call(owner.token, "GET", "/api/projects/groups")).body.groups;
+      assert.equal(groupsAfterDelete.some((group: { id: string }) => group.id === created.body.id), false);
+    });
+
+    it("prevents other owners from renaming or deleting a group", async () => {
+      const created = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Private Group" });
+      await h.call(owner.token, "POST", "/api/projects/groups", { name: "Reserved" });
+
+      assert.equal((await h.call(other.token, "PATCH", `/api/projects/groups/${created.body.id}`, { name: "Changed" })).status, 404);
+      assert.equal((await h.call(other.token, "DELETE", `/api/projects/groups/${created.body.id}`)).status, 404);
+      const adminGroup = (await h.call(admin.token, "GET", "/api/projects/groups")).body.groups.find((group: { id: string }) => group.id === created.body.id);
+      assert.equal(adminGroup.canManage, false);
+      assert.equal((await h.call(admin.token, "PATCH", `/api/projects/groups/${created.body.id}`, { name: "Changed" })).status, 404);
+      assert.equal((await h.call(admin.token, "DELETE", `/api/projects/groups/${created.body.id}`)).status, 404);
+      assert.equal((await h.call(owner.token, "PATCH", `/api/projects/groups/${created.body.id}`, { name: "reserved" })).status, 409);
+      assert.equal((await h.call(owner.token, "PATCH", `/api/projects/groups/${created.body.id}`, { name: "x".repeat(51) })).status, 400);
     });
   });
 

@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
   auth.currentUser.role = "user";
+  vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
 });
 
 describe("Trash", () => {
@@ -145,6 +146,28 @@ describe("Trash", () => {
 });
 
 describe("Settings", () => {
+  it("moves an owned project to and from a project group", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([
+      { id: "g1", name: "Design", projectCount: 1, canManage: true },
+      { id: "g2", name: "Research", projectCount: 0, canManage: true },
+      { id: "g3", name: "Shared public group", projectCount: 2, canManage: false },
+    ]);
+    vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", groupId: "g1" }));
+    const fns = setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
+
+    const groupSelect = await screen.findByLabelText("Project group");
+    expect(within(groupSelect).queryByRole("option", { name: "Shared public group" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(groupSelect, "g1");
+    await userEvent.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ groupId: "g1" }));
+    expect(fns.refreshProject).toHaveBeenCalled();
+
+    await userEvent.selectOptions(screen.getByLabelText("Project group"), "");
+    await userEvent.click(screen.getByRole("button", { name: "Save Settings" }));
+    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ groupId: null }));
+  });
+
   it("shows the project's settings in a form, with the type fixed and the owner named", () => {
     setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", prefix: "fth", description: "Line icons", purpose: "font", visibility: "public", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
     expect(screen.getByRole("heading", { name: "Project settings" })).toBeInTheDocument();

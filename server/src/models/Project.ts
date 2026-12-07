@@ -14,6 +14,12 @@ export const projectSchema = new Schema(
       required: true,
       index: true,
     },
+    groupId: {
+      type: Schema.Types.ObjectId,
+      ref: "ProjectGroup",
+      default: null,
+      index: true,
+    },
     name: {
       type: String,
       required: true,
