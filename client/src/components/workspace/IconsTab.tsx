@@ -1,5 +1,5 @@
 // The Icons section of a project: browse, search, sort, select, add (upload, paste, copy from another project), open an icon, and act on a selection (move, tag, optimize, download, move to the trash with an Undo). Everything that changes data refreshes the list, the folder counts and the project's totals.
-import { Layers } from "lucide-react";
+import { Layers, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { buildFont } from "../../api/fonts";
@@ -15,6 +15,7 @@ import { cacheBuild } from "../../lib/fontBuildCache";
 import { defaultFontOptions } from "../../lib/fontDefaults";
 import { loadPreviewFont, nextPreviewFamily } from "../../lib/fontPreview";
 import { pluralize, savingsPercent } from "../../lib/format";
+import { DEFAULT_APPEARANCE } from "../../lib/iconAppearance";
 import { SURFACES, type Surface } from "../../lib/previewSurface";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
 import { Button } from "../ui/Button";
@@ -195,6 +196,7 @@ export default function IconsTab() {
 
   const emptyProject = !icons.loading && total === 0 && !search && selectedFolder === "all";
   const noIconsInScope = project.iconCount === 0 || (!icons.loading && total === 0 && selectedFolder !== "all" && !search);
+  const appearanceIsDefault = appearance.size === DEFAULT_APPEARANCE.size && appearance.color === DEFAULT_APPEARANCE.color;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -268,7 +270,20 @@ export default function IconsTab() {
                 disabled={selectionDisabled || selectingAll}
                 onSelectAll={(checked) => { void selectAllIcons(checked); }}
               />
-              <MoreMenu surface={surface} onSurface={setSurface} disabled={noIconsInScope} />
+              <div className="flex items-center gap-2">
+                {!appearanceIsDefault && (
+                  <button
+                    type="button"
+                    aria-label="Reset icon appearance"
+                    title={`Reset size and color for ${selectedFolder === "all" ? "all icons" : "this folder"}`}
+                    onClick={() => setAppearance(DEFAULT_APPEARANCE)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-input bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  >
+                    <RotateCcw aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                )}
+                <MoreMenu surface={surface} onSurface={setSurface} disabled={noIconsInScope} />
+              </div>
             </div>
             <div className={`min-h-0 flex-1 pr-3 ${view === "list" ? "flex flex-col" : "overflow-y-auto pb-24 pl-1 pr-3 pt-1"}`}>
             {view === "grid" ? (

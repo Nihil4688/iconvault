@@ -184,6 +184,35 @@ describe("showing icons", () => {
     expect(within(colorGroup).getByRole("img", { name: "Selected icon color: #f65a8a" })).toHaveStyle({ backgroundColor: "#f65a8a" });
   });
 
+  it("resets the current icon appearance to its default size and color", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Open Alpha" });
+
+    expect(screen.queryByRole("button", { name: "Reset icon appearance" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Smaller Icons" }));
+    const resetAfterSizeChange = screen.getByRole("button", { name: "Reset icon appearance" });
+    expect(resetAfterSizeChange).toBeInTheDocument();
+
+    await userEvent.click(resetAfterSizeChange);
+    expect(screen.queryByRole("button", { name: "Reset icon appearance" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Blue" }));
+    const resetAfterColorChange = screen.getByRole("button", { name: "Reset icon appearance" });
+    expect(resetAfterColorChange).toBeInTheDocument();
+
+    await userEvent.click(resetAfterColorChange);
+
+    expect(screen.getByRole("slider", { name: "Icon Size in Pixels" })).toHaveValue("40");
+    expect(screen.getAllByTestId("svg-preview").map((preview) => [preview.getAttribute("data-size"), preview.getAttribute("data-color")])).toEqual([
+      ["40", ""],
+      ["40", ""],
+      ["40", ""],
+    ]);
+    expect(screen.queryByRole("button", { name: "Reset icon appearance" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("project:p1:folder:all:iconAppearance") ?? "null")).toEqual({ size: 40, color: "" });
+  });
+
   it("resets size and color for only the selected folder", async () => {
     const otherFolderAppearance = { size: 64, color: "#123456" };
     window.localStorage.setItem("project:p1:folder:assets:iconAppearance", JSON.stringify(otherFolderAppearance));
@@ -193,25 +222,22 @@ describe("showing icons", () => {
     });
     await screen.findByRole("button", { name: "Open Alpha" });
 
-    const reset = screen.getByRole("button", { name: "↺ Reset" });
+    expect(screen.queryByRole("button", { name: "Reset icon appearance" })).not.toBeInTheDocument();
     const colorGroup = screen.getByRole("group", { name: "Icon Colour" });
-    const originalColor = within(colorGroup).getByRole("button", { name: "Original Color" });
-    expect(reset).toHaveAttribute("title", "Reset size and color for this folder");
-    expect(reset).toBeDisabled();
-    expect(originalColor).toHaveAttribute("aria-pressed", "true");
-    expect(originalColor).toHaveClass("bg-muted");
-    expect(originalColor.querySelector("svg")).toBeInTheDocument();
-    expect(within(colorGroup).getByLabelText("Custom Color")).toBeInTheDocument();
+    const originalColor = within(colorGroup).getByRole("img", { name: "Selected icon color: default" });
+    expect(originalColor).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Smaller Icons" }));
     await userEvent.click(within(colorGroup).getByRole("button", { name: "Blue" }));
+    const reset = screen.getByRole("button", { name: "Reset icon appearance" });
+    expect(reset).toHaveAttribute("title", "Reset size and color for this folder");
     expect(reset).toBeEnabled();
 
     await userEvent.click(reset);
 
-    expect(screen.getByText("40px")).toBeInTheDocument();
-    expect(originalColor).toHaveAttribute("aria-pressed", "true");
-    expect(reset).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Icon Size in Pixels" })).toHaveValue("40");
+    expect(within(colorGroup).getByRole("img", { name: "Selected icon color: default" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset icon appearance" })).not.toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("project:p1:folder:ui:iconAppearance") ?? "null")).toEqual({ size: 40, color: "" });
     expect(JSON.parse(window.localStorage.getItem("project:p1:folder:assets:iconAppearance") ?? "null")).toEqual(otherFolderAppearance);
   });
@@ -219,10 +245,14 @@ describe("showing icons", () => {
   it("places the background control opposite Select all with even vertical spacing", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
+    await userEvent.click(screen.getByRole("button", { name: "Blue" }));
     const selectAll = screen.getByRole("checkbox", { name: /Select all 3 icons/i });
     const more = screen.getByRole("button", { name: "Preview background" });
-    expect(selectAll.parentElement?.parentElement).toBe(more.parentElement?.parentElement);
-    expect(more.parentElement?.parentElement).toHaveClass("justify-between", "py-2");
+    const reset = screen.getByRole("button", { name: "Reset icon appearance" });
+    const row = selectAll.parentElement?.parentElement;
+    expect(row).toContainElement(more);
+    expect(row).toContainElement(reset);
+    expect(row).toHaveClass("justify-between", "py-2");
   });
 
   it("keeps the first icon card's selection ring clear of the scroll area's top and left edges", async () => {
