@@ -168,7 +168,7 @@ export default function DashboardPage() {
   const nothingFound = !searching && showIcons && !iconResults.loading && !iconResults.error && iconResults.data?.total === 0 && !projects.loading && !projects.error && list.length === 0;
 
   return (
-    <main id="main" tabIndex={-1} className="flex h-dvh flex-col overflow-hidden pt-14.25 outline-none">
+    <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden pt-14.25 outline-none">
       <h1 className="sr-only">Projects</h1>
       {actionsSlot ? createPortal(headerButtons, actionsSlot) : null}
       {!actionsSlot && <div className="flex justify-end px-4 pt-3 sm:px-6">{headerButtons}</div>}
@@ -432,7 +432,7 @@ export default function DashboardPage() {
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{section.items.length}</span>
                       </h3>
                       {groupFilter !== section.id && (
-                        <button type="button" onClick={() => setFilter("group", section.id, "all")} className="shrink-0 rounded-sm border border-primary py-1 px-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                        <button type="button" onClick={() => setFilter("group", section.id, "all")} className="shrink-0 rounded-sm border border-primary py-1 px-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
                           View group <span aria-hidden="true">&gt;&gt;</span>
                           <span className="sr-only"> {section.title}</span>
                         </button>
