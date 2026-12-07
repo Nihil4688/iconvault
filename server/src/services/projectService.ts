@@ -192,7 +192,7 @@ export async function listProjectGroups(actor: SignedInActor) {
   const groupFilter = actor.isAdmin
     ? {}
     : { $or: [{ ownerId }, { _id: { $in: publicGroupIds } }] };
-  const groups = await ProjectGroup.find(groupFilter).sort({ name: 1, _id: 1 }).lean();
+  const groups = await ProjectGroup.find(groupFilter).sort({ updatedAt: -1, createdAt: -1, _id: -1 }).lean();
   const groupIds = groups.map((group) => group._id);
   const projectFilter: Record<string, unknown> = { groupId: { $in: groupIds } };
   if (!actor.isAdmin) {

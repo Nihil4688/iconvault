@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
 import Folder from "../../src/models/Folder.js";
+import ProjectGroup from "../../src/models/ProjectGroup.js";
 import { SVG, hasDatabase, startHarness, type TestUser } from "./harness.js";
 
 describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONGODB_URI is not set" }, () => {
@@ -231,6 +232,32 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
   });
 
   describe("project groups", () => {
+    it("sorts groups by most recently added or updated, independent of their names", async () => {
+      const older = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Alpha group" });
+      const newer = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Zulu group" });
+      assert.equal(older.status, 201);
+      assert.equal(newer.status, 201);
+
+      await Promise.all([
+        ProjectGroup.updateOne({ _id: older.body.id }, { $set: { createdAt: new Date(1), updatedAt: new Date(1) } }, { timestamps: false }),
+        ProjectGroup.updateOne({ _id: newer.body.id }, { $set: { createdAt: new Date(2), updatedAt: new Date(2) } }, { timestamps: false }),
+      ]);
+
+      const groupIds = async () => {
+        const response = await h.call(owner.token, "GET", "/api/projects/groups");
+        assert.equal(response.status, 200);
+        return response.body.groups
+          .filter((group: { id: string }) => [older.body.id, newer.body.id].includes(group.id))
+          .map((group: { id: string }) => group.id);
+      };
+
+      assert.deepEqual(await groupIds(), [newer.body.id, older.body.id]);
+
+      const updated = await h.call(owner.token, "PATCH", `/api/projects/groups/${older.body.id}`, { name: "Zzz updated group" });
+      assert.equal(updated.status, 200);
+      assert.deepEqual(await groupIds(), [older.body.id, newer.body.id]);
+    });
+
     it("keeps groups owner-scoped and validates project assignments", async () => {
       const created = await h.call(owner.token, "POST", "/api/projects/groups", { name: "  Design  " });
       assert.equal(created.status, 201);

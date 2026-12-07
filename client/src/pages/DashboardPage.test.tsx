@@ -86,6 +86,7 @@ describe("listing", () => {
     const workspace = screen.getByRole("complementary", { name: "Workspace" });
     const results = screen.getByRole("region", { name: "Project Results" });
 
+    expect(dashboard).toHaveClass("fixed", "inset-0", "overflow-hidden");
     expect(filters.parentElement).toBe(dashboard);
     expect(filters.nextElementSibling).toBe(workspace.parentElement);
     expect(workspace.parentElement).toBe(results.parentElement?.parentElement);
@@ -447,6 +448,16 @@ describe("private and public", () => {
     renderPage();
     await screen.findByRole("heading", { name: "Bravo" });
     expect(screen.getByRole("region", { name: /Ungrouped/ })).toBeInTheDocument();
+  });
+
+  it("uses outlined primary hover styling without underline for group navigation", async () => {
+    listProjects.mockResolvedValue(reply([makeProject({ id: "loose", name: "Loose" })]));
+    renderPage();
+
+    const ungrouped = await screen.findByRole("region", { name: /Ungrouped/ });
+    const viewGroupButton = within(ungrouped).getByRole("button", { name: /View group Ungrouped/ });
+    expect(viewGroupButton).toHaveClass("hover:bg-primary/10");
+    expect(viewGroupButton).not.toHaveClass("hover:underline");
   });
 
   it("shows four projects per group and uses See all to open the full group", async () => {
