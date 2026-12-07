@@ -5,6 +5,7 @@ import { isFontCodepoint } from "./codepoint.js";
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, "must be a valid id");
 
 const projectName = z.string().trim().min(1, "is required").max(100);
+const projectGroupName = z.string().trim().min(1, "is required").max(50);
 const description = z.string().trim().max(500);
 const prefix = z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,20}$/, "use 1-20 letters, digits, - or _");
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must look like #3b82f6");
@@ -30,8 +31,12 @@ export const createProjectSchema = z
     color: color.default("#3b82f6"),
     purpose: z.enum(PURPOSES).default("sprite"),
     visibility: z.enum(VISIBILITIES).default("private"),
+    groupId: nullableId.optional(),
   })
   .strict();
+
+export const createProjectGroupSchema = z.object({ name: projectGroupName }).strict();
+export const updateProjectGroupSchema = z.object({ name: projectGroupName }).strict();
 
 // Purpose is deliberately absent: it cannot change after creation.
 export const updateProjectSchema = z
@@ -42,6 +47,7 @@ export const updateProjectSchema = z
     color,
     visibility: z.enum(VISIBILITIES),
     isArchived: z.boolean(),
+    groupId: nullableId,
     // The sidebar's name for icons in no folder; empty goes back to "Uncategorized".
     uncategorizedName: z.string().trim().max(40),
   })

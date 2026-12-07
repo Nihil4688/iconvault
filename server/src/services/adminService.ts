@@ -7,6 +7,7 @@ import type { ListUsersQuery } from "../lib/validation.js";
 import ApiToken from "../models/ApiToken.js";
 import Icon from "../models/Icon.js";
 import Project, { type ProjectDoc } from "../models/Project.js";
+import ProjectGroup from "../models/ProjectGroup.js";
 import User from "../models/User.js";
 import { deleteProject, getProjectDetail } from "./projectService.js";
 
@@ -97,13 +98,14 @@ export async function deleteUser(actor: SignedInActor, userId: Id, transferTo: I
   let deletedProjects = 0;
   let deletedIcons = 0;
   if (transferTo) {
-    transferredProjects = (await Project.updateMany({ ownerId: user._id }, { $set: { ownerId: transferTo } })).modifiedCount;
+    transferredProjects = (await Project.updateMany({ ownerId: user._id }, { $set: { ownerId: transferTo, groupId: null } })).modifiedCount;
   } else {
     for (const project of await Project.find({ ownerId: user._id })) {
       deletedIcons += (await deleteProject(project)).deletedIcons;
       deletedProjects += 1;
     }
   }
+  await ProjectGroup.deleteMany({ ownerId: user._id });
   const tokens = await ApiToken.deleteMany({ userId: user._id });
   await User.deleteOne({ _id: user._id });
   return { deletedProjects, deletedIcons, transferredProjects, revokedTokens: tokens.deletedCount };
@@ -169,6 +171,7 @@ export async function transferProject(project: HydratedDocument<ProjectDoc>, toU
   await loadUser(toUserId, "The new owner");
   if (String(project.ownerId) === String(toUserId)) throw new ConflictError("That user already owns this project.");
   project.ownerId = new mongoose.Types.ObjectId(toUserId);
+  project.groupId = null;
   await project.save();
   return getProjectDetail(project, actor);
 }

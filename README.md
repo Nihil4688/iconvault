@@ -8,7 +8,7 @@ Keep SVG icons in projects and folders, and compile them into a single `sprite.s
 ## Features
 
 - Sign-in with Google or Microsoft is required. A signed-out visitor sees a landing page.
-- Projects dashboard and workspaces: folders, search, grid or table, bulk move / tag / optimize / download, trash with Undo, icon details drawer with versions, settings.
+- Projects dashboard and workspaces: organize projects into personal groups from the workspace sidebar, create projects directly in a group, or move owned projects between groups from Project Settings. A group containing an active public project is visible to signed-in users, but only its creator can rename or delete it; deleting a group leaves its projects ungrouped. Also includes folders, search, grid or table, bulk move / tag / optimize / download, trash with Undo, icon details drawer with versions, and settings.
 - Each project has one bar with its name, prefix, type and visibility, a pill menu (Icons, Font Builder or Sprite Builder, Project Settings, Trash) and the **Upload icons** and **From Another Project** buttons. The folder sidebar has a **+** for new folders. The Icons toolbar adds an icon **size** slider, **colour** swatches and a **style** switch (Natural, Flat, Wireframe) that only change how icons are previewed.
 - The Icons page has an **Upload icons** button with a menu: upload SVG files or ZIPs, copy from another project, import an SVG sprite (each symbol becomes an icon), import an icon font (each glyph becomes an icon), or paste SVG code.
 - Icon fonts (projects created as "font" projects): build a font from all icons or one folder as WOFF2, WOFF, TTF, EOT and/or SVG font, preview every glyph with its class and character, and download a ZIP (the font builds by itself when you open the page and when settings change) with the fonts, CSS, SCSS, a glyph map, a specimen page and a README. Each icon keeps its character between builds. Existing TTF, OTF, WOFF, WOFF2 or SVG fonts are imported from the Icons page's Upload icons menu.
@@ -95,8 +95,10 @@ Every route needs `Authorization: Bearer <session token>`. Errors are `{ "error"
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/projects` | List (query: `scope` all/mine/public, `status`, `purpose`, `search`, `sort`, `page`, `limit`) with icon counts, sample icons and your access flags |
-| POST | `/api/projects` | Create (`name`, `description`, `prefix`, `color`, `purpose` sprite/font, `visibility`) |
-| GET / PATCH / DELETE | `/api/projects/:projectId` | Detail with folder and trash counts; update; delete with everything in it (owner or admin) |
+| GET / POST | `/api/projects/groups` | List your groups and groups containing active public projects (with visible project counts); create a group (`name`) |
+| PATCH / DELETE | `/api/projects/groups/:groupId` | Rename or delete a group (creator only); deletion leaves its projects ungrouped |
+| POST | `/api/projects` | Create (`name`, `description`, `prefix`, `color`, `purpose` sprite/font, `visibility`, optional owned `groupId`) |
+| GET / PATCH / DELETE | `/api/projects/:projectId` | Detail with folder and trash counts; update (including `groupId`, or `null` for ungrouped); delete with everything in it (owner or admin) |
 | POST | `/api/projects/:projectId/duplicate` | Copy a project you can see into a new private one you own |
 | GET / POST | `/api/projects/:projectId/folders` | List folders with icon counts; create (`name`, `parentId`) |
 | PATCH / DELETE | `/api/folders/:folderId` | Rename; delete (icons move to the trash) |
@@ -159,7 +161,8 @@ Limits: 1 MB per SVG, 200 files and 25 MB per file per upload request, 500 SVGs 
 ## Data model
 
 - `users`: one per (provider, providerId).
-- `projects`: owner, name, description, prefix, colour, `purpose` (`sprite` or `font`, fixed at creation), `visibility` (`public` or `private`), `isArchived`, `uncategorizedName` (legacy custom label for icons in no folder; empty means Uncategorized). Renaming the Uncategorized group from the sidebar moves its current icons into a real folder and resets this label for future root uploads.
+- `projects`: owner, optional personal `groupId`, name, description, prefix, colour, `purpose` (`sprite` or `font`, fixed at creation), `visibility` (`public` or `private`), `isArchived`, `uncategorizedName` (legacy custom label for icons in no folder; empty means Uncategorized). Renaming the Uncategorized group from the sidebar moves its current icons into a real folder and resets this label for future root uploads.
+- `projectGroups`: group name and owner. Groups containing active public projects are visible to signed-in users; other users see only those public projects and cannot assign projects or manage the group. Transferring a project to another owner clears its group.
 - `folders`: nested through `parentId` (null = project root), ordered by `orderIndex`.
 - `icons`: one SVG per document (markup stored in the database), `slug` unique per project among active icons, `codepoint` unique per project among active icons that have one, soft delete through `deletedAt`.
 - `icon_versions`: earlier states of an icon, each with its own markup.

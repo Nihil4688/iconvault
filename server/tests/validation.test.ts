@@ -8,6 +8,7 @@ import {
   buildFontSchema,
   createFolderSchema,
   createProjectSchema,
+  createProjectGroupSchema,
   moveFolderSchema,
   objectId,
   updateIconSchema,
@@ -31,6 +32,11 @@ describe("createProjectSchema", () => {
 
   it("normalizes the prefix", () => {
     assert.equal(createProjectSchema.parse({ name: "x", prefix: " FEATHER_2 " }).prefix, "feather_2");
+  });
+
+  it("accepts an optional group id", () => {
+    assert.equal(createProjectSchema.parse({ name: "x", groupId: ID }).groupId, ID);
+    assert.equal(createProjectSchema.parse({ name: "x", groupId: null }).groupId, null);
   });
 
   it("refuses bad input", () => {
@@ -58,6 +64,19 @@ describe("updateProjectSchema", () => {
     assert.throws(() => updateProjectSchema.parse({}));
     assert.throws(() => updateProjectSchema.parse({ purpose: "font" }));
     assert.throws(() => updateProjectSchema.parse({ ownerId: ID }));
+  });
+
+  it("allows moving a project to a group or back to ungrouped", () => {
+    assert.deepEqual(updateProjectSchema.parse({ groupId: ID }), { groupId: ID });
+    assert.deepEqual(updateProjectSchema.parse({ groupId: null }), { groupId: null });
+  });
+});
+
+describe("createProjectGroupSchema", () => {
+  it("trims a group name and rejects blank or oversized names", () => {
+    assert.deepEqual(createProjectGroupSchema.parse({ name: "  Design  " }), { name: "Design" });
+    assert.throws(() => createProjectGroupSchema.parse({ name: "  " }));
+    assert.throws(() => createProjectGroupSchema.parse({ name: "x".repeat(51) }));
   });
 });
 

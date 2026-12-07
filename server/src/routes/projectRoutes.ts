@@ -4,7 +4,7 @@ import { Router } from "express";
 import multer from "multer";
 import { BadRequestError } from "../lib/errors.js";
 import { actorOf, loadProject, parseObjectId, sendDownload } from "../lib/http.js";
-import { buildFontDownloadSchema, buildFontSchema, createProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, updateProjectSchema } from "../lib/validation.js";
+import { buildFontDownloadSchema, buildFontSchema, createProjectGroupSchema, createProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, updateProjectGroupSchema, updateProjectSchema } from "../lib/validation.js";
 import { heavyLimit } from "../middleware/rateLimit.js";
 import { requireDb } from "../middleware/requireDb.js";
 import { requireUser } from "../middleware/requireUser.js";
@@ -15,7 +15,7 @@ import { MAX_STORED_SPRITE_BYTES } from "../models/SpriteBuild.js";
 import { buildFont, iconsForFont, zipFontBuild } from "../services/fontService.js";
 import { exportProject, importProject } from "../services/projectArchive.js";
 import { buildProjectSprite } from "../services/spriteService.js";
-import { createProject, deleteProject, duplicateProject, getProjectDetail, listProjects, updateProject } from "../services/projectService.js";
+import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listProjectGroups, listProjects, updateProject, updateProjectGroup } from "../services/projectService.js";
 import { recordRequestActivity } from "../services/activityLogService.js";
 
 const router = Router();
@@ -33,6 +33,26 @@ function projectFromSummary(summary: { id: string; name: string; owner: { id: st
 // The projects the user may see (their own plus public ones; everything for admins), with counts and sample icons.
 router.get("/", async (req, res) => {
   res.json(await listProjects(actorOf(req), listProjectsQuerySchema.parse(req.query)));
+});
+
+router.get("/groups", async (req, res) => {
+  res.json({ groups: await listProjectGroups(actorOf(req)) });
+});
+
+router.post("/groups", async (req, res) => {
+  const { name } = createProjectGroupSchema.parse(req.body ?? {});
+  res.status(201).json(await createProjectGroup(actorOf(req), name));
+});
+
+router.patch("/groups/:groupId", async (req, res) => {
+  const groupId = parseObjectId(req.params.groupId, "group id");
+  const { name } = updateProjectGroupSchema.parse(req.body ?? {});
+  res.json(await updateProjectGroup(actorOf(req), groupId, name));
+});
+
+router.delete("/groups/:groupId", async (req, res) => {
+  const groupId = parseObjectId(req.params.groupId, "group id");
+  res.json(await deleteProjectGroup(actorOf(req), groupId));
 });
 
 router.post("/", async (req, res) => {

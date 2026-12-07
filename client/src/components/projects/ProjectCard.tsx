@@ -10,7 +10,7 @@ import Badge from "../ui/Badge";
 import HighlightText from "../ui/HighlightText";
 import SvgPreview from "../ui/SvgPreview";
 import ProjectAvatar from "./ProjectAvatar";
-import { PurposeBadge } from "./ProjectBadges";
+import { PurposeBadge, VisibilityIcon } from "./ProjectBadges";
 
 export type ProjectCardActions = {
   onEdit: (project: ProjectSummary) => void;
@@ -59,14 +59,15 @@ export default function ProjectCard({ project, currentUserId, highlight, onEdit,
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <PurposeBadge purpose={project.purpose} />
-          {project.createdVia === "mcp" && (
+<VisibilityIcon visibility={project.visibility} />          
+{project.createdVia === "mcp" && (
             <span role="img" aria-label="Created with MCP" title="Created with MCP">
               <img src={aiIconUrl} alt="" aria-hidden="true" className="h-4 w-4" />
             </span>
           )}
           {project.isArchived && <Badge icon={<Archive aria-hidden="true" className="h-3 w-3" />}>Draft</Badge>}
         </div>
-        <ActionMenu label={`Actions for ${project.name}`} actions={actions} className="relative z-10 shrink-0" />
+        <ActionMenu label={`Actions for ${project.name}`} actions={actions} className="shrink-0" />
       </div>
 
       <div className="flex items-center gap-2.5">

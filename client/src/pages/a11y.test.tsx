@@ -52,6 +52,7 @@ beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   window.localStorage.clear();
   vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ name: "Feather", description: "Line icons", iconCount: 3, visibility: "public" }), makeProject({ name: "Fonty", purpose: "font", isArchived: false })], total: 2, page: 1, limit: 100 });
+  vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
   vi.mocked(iconsApi.searchIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 24 });
   vi.mocked(projectsApi.getProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 2, trashCount: 1, purpose: "sprite", visibility: "public" }));
   vi.mocked(foldersApi.listFolders).mockResolvedValue({ folders, uncategorizedCount: 1 });
@@ -129,7 +130,7 @@ describe("dashboard", () => {
     renderAt("/", <DashboardPage />);
     await screen.findByRole("heading", { name: "Feather" });
     await clean();
-    await userEvent.click(screen.getByRole("button", { name: "New project" }));
+    await userEvent.click(screen.getByRole("button", { name: "New Project" }));
     await clean();
   });
 

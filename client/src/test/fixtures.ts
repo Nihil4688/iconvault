@@ -13,6 +13,7 @@ export function makeProject(over: Partial<ProjectSummary> = {}): ProjectSummary 
   const n = next();
   return {
     id: `p${n}`,
+    groupId: null,
     name: `Project ${n}`,
     description: "",
     prefix: "icon",

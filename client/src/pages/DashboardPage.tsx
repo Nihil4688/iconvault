@@ -1,18 +1,20 @@
 // The signed-in home screen: every project the user can see, with filters (kept in the address, so Back works and links can be shared), create, edit, duplicate, archive and delete, plus a search that also finds icons across projects and can copy them into one of the user's projects.
-import { ArrowUpDown, ChevronDown, ChevronUp, Globe, Layers, Loader2, Lock, Plus, Search, Shapes, Type } from "lucide-react";
-import { useContext, useEffect, useState, type ChangeEvent } from "react";
+import { ArrowUpDown, FolderPlus, Globe, Layers, LayoutGrid, Loader2, Lock, Pencil, Plus, Search, Shapes, Trash2, Type } from "lucide-react";
+import { useContext, useState, type ChangeEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { searchIcons } from "../api/icons";
-import { deleteProject, duplicateProject, importProject, listProjects, updateProject } from "../api/projects";
-import type { IconSearchResult, ListProjectsParams, ProjectSummary } from "../api/types";
+import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listProjectGroups, listProjects, updateProject } from "../api/projects";
+import type { IconSearchResult, ListProjectsParams, ProjectGroup, ProjectSummary } from "../api/types";
 import CopyToProjectDialog from "../components/projects/CopyToProjectDialog";
 import { PurposeBadge } from "../components/projects/ProjectBadges";
 import ProjectCard from "../components/projects/ProjectCard";
 import ProjectFormDialog from "../components/projects/ProjectFormDialog";
+import ProjectGroupDialog from "../components/projects/ProjectGroupDialog";
 import ShareProjectDialog from "../components/projects/ShareProjectDialog";
 import { Button } from "../components/ui/Button";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
+import ActionMenu, { type MenuAction } from "../components/ui/ActionMenu";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import HighlightText from "../components/ui/HighlightText";
 import SegmentedGroup from "../components/ui/SegmentedGroup";
@@ -26,19 +28,14 @@ import { cn } from "../lib/cn";
 import { pluralize } from "../lib/format";
 
 const SORT_LABELS = { updated: "Last Updated", created: "Date Created", name: "Name (A-Z)", icons: "Icon Count" } as const;
-
-function projectColumnsForWidth(width: number): number {
-  if (width >= 1280) return 5;
-  if (width >= 1024) return 4;
-  if (width >= 768) return 3;
-  return 2;
-}
+const PROJECTS_PER_GROUP_PREVIEW = 4;
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
 type FormState = { mode: "create" } | { mode: "edit"; project: ProjectSummary } | null;
+type GroupDialogState = { mode: "create" } | { mode: "rename"; group: ProjectGroup } | null;
 
 export default function DashboardPage() {
   const { currentUser } = useAuth();
@@ -58,24 +55,18 @@ export default function DashboardPage() {
   const projectSearch = search.length >= 2 ? search : "";
 
   const [form, setForm] = useState<FormState>(null);
+  const [groupDialog, setGroupDialog] = useState<GroupDialogState>(null);
+  const [deletingGroup, setDeletingGroup] = useState<ProjectGroup | null>(null);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
   const [sharing, setSharing] = useState<ProjectSummary | null>(null);
   const [changingVisibility, setChangingVisibility] = useState<ProjectSummary | null>(null);
   const [copying, setCopying] = useState<IconSearchResult | null>(null);
-  const [expandedSections, setExpandedSections] = useState({ private: false, public: false });
-  const [initialProjectsPerSection, setInitialProjectsPerSection] = useState(() => projectColumnsForWidth(window.innerWidth) * 2);
-
-  useEffect(() => {
-    function updateVisibleProjectCount() {
-      setInitialProjectsPerSection(projectColumnsForWidth(window.innerWidth) * 2);
-    }
-    window.addEventListener("resize", updateVisibleProjectCount);
-    return () => window.removeEventListener("resize", updateVisibleProjectCount);
-  }, []);
 
   const query: ListProjectsParams = { scope: "all", status, sort, limit: 100, ...(projectSearch ? { search: projectSearch } : {}) };
   // Each reply remembers the search it answers, so a reply for an earlier search is never shown as the result of the current one.
   const projects = useResource(`projects:${JSON.stringify(query)}`, () => listProjects(query).then((result) => ({ ...result, forSearch: projectSearch })));
+  const projectGroups = useResource("project-groups", listProjectGroups);
+  const groups = projectGroups.data ?? [];
   const iconResults = useResource(search.length >= 2 ? `icons:${search}` : null, () => searchIcons(search, { limit: 24 }));
 
   function setFilter(name: string, value: string, fallback: string) {
@@ -88,6 +79,13 @@ export default function DashboardPage() {
       },
       { replace: true },
     );
+  }
+
+  function groupMenuActions(group: ProjectGroup): MenuAction[] {
+    return [
+      { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => setGroupDialog({ mode: "rename", group }), disabled: !group.canManage },
+      { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, destructive: true, onSelect: () => setDeletingGroup(group), disabled: !group.canManage },
+    ];
   }
 
   // Creates a new private project from an export ZIP and says what was left out.
@@ -131,18 +129,28 @@ export default function DashboardPage() {
   const total = (projects.data?.total ?? 0) - ((projects.data?.projects.length ?? 0) - loaded.length);
   const byType = loaded.filter((project) => purpose === "all" || project.purpose === purpose);
   const byVisibility = loaded.filter((project) => scope === "all" || project.visibility === scope);
+  const groupFilter = params.get("group");
+  const visibleProjects = byType.filter((project) => scope === "all" || project.visibility === scope);
+  const list = groupFilter === "ungrouped"
+    ? visibleProjects.filter((project) => !project.groupId)
+    : groupFilter
+      ? visibleProjects.filter((project) => project.groupId === groupFilter)
+      : visibleProjects;
+  const knownGroupIds = new Set(groups.map((group) => group.id));
+  const workspaceSections = [
+    { id: "ungrouped", title: "Ungrouped", items: list.filter((project) => !project.groupId || !knownGroupIds.has(project.groupId)) },
+    ...groups.map((group) => ({ id: group.id, title: group.name, items: list.filter((project) => project.groupId === group.id) })),
+  ].filter((section) => section.items.length > 0);
+  const ungroupedCount = visibleProjects.filter((project) => !project.groupId || !knownGroupIds.has(project.groupId)).length;
   const renderCards = (items: ProjectSummary[]) => (
-    <ul className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5", projects.loading && "opacity-60")}>
+    <ul className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4", projects.loading && "opacity-60")}>
       {items.map((project) => (
         <ProjectCard key={project.id} project={project} currentUserId={currentUser?.id ?? ""} highlight={projectSearch} onEdit={(p) => setForm({ mode: "edit", project: p })} onDuplicate={handleDuplicate} onShare={setSharing} onToggleArchive={handleToggleArchive} onToggleVisibility={setChangingVisibility} onDelete={setDeleting} />
       ))}
     </ul>
   );
-  const list = byType.filter((project) => scope === "all" || project.visibility === scope);
-  const privateList = list.filter((project) => project.visibility === "private");
-  const publicList = list.filter((project) => project.visibility === "public");
   const actionsSlot = useContext(HeaderActionsContext);
-  const filtersActive = scope !== "all" || status !== "active" || purpose !== "all" || projectSearch !== "";
+  const filtersActive = scope !== "all" || status !== "active" || purpose !== "all" || projectSearch !== "" || groupFilter !== null;
   const headerButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <input type="file" accept=".zip,application/zip" aria-label="Project Export File" className="hidden" onChange={handleImportChosen} />
@@ -155,17 +163,17 @@ export default function DashboardPage() {
   // A search change is in progress: the typed text has not been sent yet, or the results for it have not arrived. Until then the previous results would flash up (or the empty "no projects" state when the search is cleared), so a loading indicator takes their place. One-letter changes do not search, and filter or sort changes keep their usual behaviour.
   const typedSearch = searchText.trim().length >= 2 ? searchText.trim() : "";
   const searching = typedSearch !== projectSearch || (showIcons && iconResults.loading) || (projects.loading && projects.data !== undefined && projects.data.forSearch !== projectSearch);
-  const loadingProjectShimmer = projects.loading && !projects.data;
+  const loadingProjectShimmer = (projects.loading && !projects.data) || (projectGroups.loading && !projectGroups.data);
   // Both searches have finished without errors and found nothing: one message replaces the two empty sections.
   const nothingFound = !searching && showIcons && !iconResults.loading && !iconResults.error && iconResults.data?.total === 0 && !projects.loading && !projects.error && list.length === 0;
 
   return (
     <main id="main" tabIndex={-1} className="flex h-dvh flex-col overflow-hidden pt-14.25 outline-none">
       <h1 className="sr-only">Projects</h1>
-      {actionsSlot ? createPortal(headerButtons, actionsSlot) : <div className="flex justify-end px-4 pt-3 sm:px-6">{headerButtons}</div>}
+      {actionsSlot ? createPortal(headerButtons, actionsSlot) : null}
+      {!actionsSlot && <div className="flex justify-end px-4 pt-3 sm:px-6">{headerButtons}</div>}
 
-      {/* The second-level bar: full width, like the project bar. */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
+      <div role="region" aria-label="Project filters" className="flex w-full flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
         <div className="relative w-64 max-w-full">
           <label htmlFor="dashboard-search" className="sr-only">
             Search Projects and Icons
@@ -197,7 +205,7 @@ export default function DashboardPage() {
           value={purpose}
           onChange={(value) => setFilter("type", value, "all")}
           options={[
-            { value: "all", label: "All Types", count: byVisibility.length, icon: <Layers aria-hidden="true" className="h-3.5 w-3.5" /> },
+            { value: "all", label: "All Types", count: byVisibility.length},
             { value: "sprite", label: "Sprites", count: byVisibility.filter((project) => project.purpose === "sprite").length, icon: <Shapes aria-hidden="true" className="h-3.5 w-3.5" /> },
             { value: "font", label: "Fonts", count: byVisibility.filter((project) => project.purpose === "font").length, icon: <Type aria-hidden="true" className="h-3.5 w-3.5" /> },
           ]}
@@ -230,7 +238,65 @@ export default function DashboardPage() {
         </DropdownSelect>
       </div>
 
-      <div role="region" aria-label="Project Results" className={cn("min-h-0 flex-1 p-6", loadingProjectShimmer ? "overflow-hidden" : "overflow-y-auto", (nothingFound || searching) && "flex flex-col")}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside aria-label="Workspace" className="hidden min-h-0 w-56 shrink-0 flex-col border-r border-border bg-background md:flex">
+          <div className="flex shrink-0 items-center justify-between pb-2 pl-4 pr-2 pt-4">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Workspace</h2>
+            <button type="button" aria-label="Create group" title="Create group" onClick={() => setGroupDialog({ mode: "create" })} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              <Plus aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+          <nav aria-label="Workspace projects" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-4">
+            <button type="button" aria-current={groupFilter === null ? "page" : undefined} onClick={() => setFilter("group", "all", "all")} className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === null ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
+              <LayoutGrid aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">All projects</span>
+              <span className="text-[11px] tabular-nums text-muted-foreground">{total}</span>
+            </button>
+            <button type="button" aria-current={groupFilter === "ungrouped" ? "page" : undefined} onClick={() => setFilter("group", "ungrouped", "all")} className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === "ungrouped" ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
+              <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">Ungrouped</span>
+              <span className="text-[11px] tabular-nums text-muted-foreground">{ungroupedCount}</span>
+            </button>
+            <hr className="border-border" />
+            {groups.map((group) => (
+              <div key={group.id} className="flex items-center gap-1">
+                <button type="button" aria-label={`Show projects in ${group.name}`} aria-current={groupFilter === group.id ? "page" : undefined} onClick={() => setFilter("group", group.id, "all")} className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === group.id ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
+                  <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{group.name}</span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.projectCount}</span>
+                </button>
+                <ActionMenu label={`More options for ${group.name}`} actions={groupMenuActions(group)} className="shrink-0" />
+              </div>
+            ))}
+            {projectGroups.error && (
+              <p role="alert" className="px-2.5 pt-2 text-xs text-destructive">
+                Could not load groups. <button type="button" className="underline" onClick={projectGroups.reload}>Retry</button>
+              </p>
+            )}
+          </nav>
+          <div className="shrink-0 border-t border-border p-3">
+            <button type="button" onClick={() => setGroupDialog({ mode: "create" })} className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-border border-primary px-3 text-xs font-medium text-foreground text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+              <FolderPlus aria-hidden="true" className="h-4 w-4 text-primary" />
+              Create New Group
+            </button>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <nav aria-label="Workspace groups" className="flex gap-2 overflow-x-auto border-b border-border px-4 py-2 md:hidden">
+            <button type="button" aria-pressed={groupFilter === null} onClick={() => setFilter("group", "all", "all")} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">All projects</button>
+            <button type="button" aria-pressed={groupFilter === "ungrouped"} onClick={() => setFilter("group", "ungrouped", "all")} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">Ungrouped</button>
+            {groups.map((group) => (
+              <div key={group.id} className="flex shrink-0 items-center gap-0.5">
+                <button type="button" aria-label={`Show projects in ${group.name}`} aria-pressed={groupFilter === group.id} onClick={() => setFilter("group", group.id, "all")} className="rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">{group.name}</button>
+                <ActionMenu label={`More options for ${group.name}`} actions={groupMenuActions(group)} />
+              </div>
+            ))}
+            <button type="button" onClick={() => setGroupDialog({ mode: "create" })} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10">
+              <FolderPlus aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />New group
+            </button>
+          </nav>
+          <div role="region" aria-label="Project Results" className={cn("min-h-0 flex-1 p-6", loadingProjectShimmer ? "overflow-hidden" : "overflow-y-auto", (nothingFound || searching) && "flex flex-col")}>
         {searching ? (
           <div role="status" aria-live="polite" className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
             <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-primary" />
@@ -315,17 +381,17 @@ export default function DashboardPage() {
             </div>
           ) : loadingProjectShimmer ? (
             <div aria-busy="true" aria-label="Loading Projects" className="space-y-8">
-              {(scope === "all" ? ["private", "public"] : [null]).map((section) => (
-                <section key={section ?? "single"} aria-hidden="true">
-                  {section !== null && (
+              {["ungrouped", ...groups.map((group) => group.id)].map((section) => (
+                <section key={section} aria-hidden="true">
+                  {(
                     <div className="mb-3 flex items-center gap-2">
                       <div className="skeleton-shimmer h-4 w-4 rounded" />
                       <div className="skeleton-shimmer h-4 w-20 rounded" />
                       <div className="skeleton-shimmer h-4 w-7 rounded-full" />
                     </div>
                   )}
-                  <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                    {Array.from({ length: initialProjectsPerSection }, (_, i) => (
+                  <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+                    {Array.from({ length: PROJECTS_PER_GROUP_PREVIEW }, (_, i) => (
                       <li key={`${section ?? "all"}-${i}`} aria-hidden="true" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3.5 shadow-sm">
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="skeleton-shimmer h-4 w-14 rounded-md" />
@@ -356,55 +422,31 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
-              {scope === "all" ? (
-                // Private and Public projects each get their own section.
-                <div className="space-y-8">
-                  {([
-                    { key: "private", title: "Private", icon: <Lock aria-hidden="true" className="h-4 w-4 font-bold" />, items: privateList },
-                    { key: "public", title: "Public", icon: <Globe aria-hidden="true" className="h-4 w-4 font-bold" />, items: publicList },
-                  ] as const)
-                    .filter((group) => group.items.length > 0)
-                    .map((group) => (
-                      <section key={group.key} aria-labelledby={`group-${group.key}`}>
-                        <h3 id={`group-${group.key}`} className="mb-3 flex items-center gap-2 text-sm font-bold text-foreground uppercase tracking-wide">
-                          {group.icon}
-                          {group.title}
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium normal-case tracking-normal">{group.items.length}</span>
-                        </h3>
-                        {renderCards(
-                          expandedSections[group.key]
-                            ? group.items
-                            : group.items.slice(0, initialProjectsPerSection),
-                        )}
-                        {group.items.length > initialProjectsPerSection && (
-                          <div className="flex justify-center">
-                            <Button
-                              variant="outline-primary"
-                              className="mt-3 gap-2 border-primary/20 bg-primary/5"
-                              onClick={() => setExpandedSections((expanded) => ({ ...expanded, [group.key]: !expanded[group.key] }))}
-                            >
-                              {expandedSections[group.key] ? (
-                                <>
-                                  Show Less Projects
-                                  <ChevronUp aria-hidden="true" className="h-4 w-4" />
-                                </>
-                              ) : (
-                                <>
-                                  Show {group.items.length - initialProjectsPerSection} More{" "}
-                                  {group.items.length - initialProjectsPerSection === 1 ? "project" : "projects"}
-                                  <ChevronDown aria-hidden="true" className="h-4 w-4" />
-                                </>
-                              )}
-                            </Button>
-                          </div>
-                        )}
-                      </section>
-                    ))}
-                </div>
-              ) : (
-                renderCards(list)
-              )}
-              {total > list.length && <p className="mt-4 text-center text-sm text-muted-foreground">Showing the first {list.length} of {total} projects. Use the search to narrow them down.</p>}
+              <div className="space-y-8">
+                {workspaceSections.map((section) => (
+                  <section key={section.id} aria-labelledby={`workspace-group-${section.id}`}>
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 id={`workspace-group-${section.id}`} className="flex min-w-0 items-center gap-2 text-sm font-bold text-foreground">
+                        {section.id === "ungrouped" ? <Layers aria-hidden="true" className="h-4 w-4 shrink-0" /> : <Layers aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />}
+                        <span className="truncate">{section.title}</span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{section.items.length}</span>
+                      </h3>
+                      {groupFilter !== section.id && (
+                        <button type="button" onClick={() => setFilter("group", section.id, "all")} className="shrink-0 rounded-sm border border-primary py-1 px-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                          View group <span aria-hidden="true">&gt;&gt;</span>
+                          <span className="sr-only"> {section.title}</span>
+                        </button>
+                      )}
+                    </div>
+                    {renderCards(
+                      groupFilter === section.id
+                        ? section.items
+                        : section.items.slice(0, PROJECTS_PER_GROUP_PREVIEW),
+                    )}
+                  </section>
+                ))}
+              </div>
+              {groupFilter === null && total > list.length && <p className="mt-4 text-center text-sm text-muted-foreground">Showing the first {list.length} of {total} projects. Use the search to narrow them down.</p>}
             </>
           )}
         </section>
@@ -412,16 +454,64 @@ export default function DashboardPage() {
         )}
           </>
         )}
+          </div>
+        </div>
       </div>
-
       <ProjectFormDialog
         open={form !== null}
         mode={form?.mode ?? "create"}
         project={form?.mode === "edit" ? form.project : undefined}
+        groups={groups}
         onClose={() => setForm(null)}
         onSaved={(saved) => {
           projects.reload();
+          projectGroups.reload();
           showToast(form?.mode === "edit" ? `Saved “${saved.name}”.` : `Created “${saved.name}”.`, "success", form?.mode === "edit" ? undefined : [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${saved.id}`) }]);
+        }}
+      />
+      {groupDialog?.mode === "create" && (
+        <ProjectGroupDialog
+          open
+          mode="create"
+          onClose={() => setGroupDialog(null)}
+          onSaved={(name) => {
+            projectGroups.reload();
+            flushSync(() => setGroupDialog(null));
+            showToast(`Created group “${name}”.`, "success");
+          }}
+        />
+      )}
+      {groupDialog?.mode === "rename" && (
+        <ProjectGroupDialog
+          open
+          mode="rename"
+          group={groupDialog.group}
+          onClose={() => setGroupDialog(null)}
+          onSaved={(name) => {
+            projectGroups.reload();
+            flushSync(() => setGroupDialog(null));
+            showToast(`Renamed group to “${name}”.`, "success");
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={deletingGroup !== null}
+        title="Delete project group"
+        message={
+          deletingGroup
+            ? `${pluralize(deletingGroup.projectCount, "project")} will become ungrouped. No projects will be deleted.`
+            : ""
+        }
+        confirmLabel="Delete group"
+        destructive
+        onClose={() => setDeletingGroup(null)}
+        onConfirm={async () => {
+          if (!deletingGroup) return;
+          await deleteProjectGroup(deletingGroup.id);
+          projects.reload();
+          projectGroups.reload();
+          if (groupFilter === deletingGroup.id) setFilter("group", "all", "all");
+          showToast(`Deleted group “${deletingGroup.name}”. Its projects are now ungrouped.`, "success");
         }}
       />
       <ConfirmDialog
@@ -451,6 +541,7 @@ export default function DashboardPage() {
           if (!deleting) return;
           await deleteProject(deleting.id);
           projects.reload();
+          projectGroups.reload();
           showToast(`Deleted “${deleting.name}”.`, "success");
         }}
       />
