@@ -94,12 +94,17 @@ function serialize(
 async function countsAndSamples(projectIds: Id[]) {
   const rows = await Icon.aggregate<{ _id: Id; iconCount: number; samples: SampleIcon[] }>([
     { $match: { projectId: { $in: projectIds }, deletedAt: null } },
-    { $sort: { createdAt: 1, _id: 1 } },
     {
       $group: {
         _id: "$projectId",
         iconCount: { $sum: 1 },
-        samples: { $firstN: { input: { id: { $toString: "$_id" }, name: "$name", svg: "$svg" }, n: 5 } },
+        samples: {
+          $topN: {
+            output: { id: { $toString: "$_id" }, name: "$name", svg: "$svg" },
+            sortBy: { createdAt: 1, _id: 1 },
+            n: 5,
+          },
+        },
       },
     },
   ]);
