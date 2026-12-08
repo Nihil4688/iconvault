@@ -445,6 +445,16 @@ describe("the page layout", () => {
     expect(within(scope).getByText("4 / 9")).toBeInTheDocument();
   });
 
+  it("omits Uncategorized from folder scope when the sidebar has no uncategorized icons", async () => {
+    setup({ folderList: { folders: [makeFolder({ id: "ui", name: "UI" })], uncategorizedCount: 0 } });
+
+    await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
+
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: /^UI/ })).toBeInTheDocument();
+  });
+
   it("opens the checklist with only the selected folder and its subfolders checked", async () => {
     const inUi = makeIcon({ id: "home", name: "Home", slug: "home", folderId: "ui" });
     const inArrows = makeIcon({ id: "left", name: "Left", slug: "left", folderId: "arrows" });

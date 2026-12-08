@@ -110,6 +110,7 @@ describe("building the sprite", () => {
     await screen.findByText("2 symbols");
     await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
     await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitemradio", { name: /^UI/ }));
     await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "name", limit: 1000, page: 1, folderId: "ui", includeSubfolders: true }));
   });

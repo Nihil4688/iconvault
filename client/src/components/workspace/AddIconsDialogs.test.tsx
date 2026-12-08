@@ -38,7 +38,7 @@ beforeEach(() => {
 
 describe("UploadDialog: files", () => {
   function setup(over: Partial<React.ComponentProps<typeof UploadDialog>> = {}) {
-    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: null, onClose: vi.fn(), onUploaded: vi.fn(), onCopied: vi.fn(), onPasted: vi.fn(), ...over };
+    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: null, onClose: vi.fn(), onUploaded: vi.fn(), onCopied: vi.fn(), onPasted: vi.fn(), ...over, uncategorizedCount: over.uncategorizedCount ?? 0 };
     render(<UploadDialog {...props} />);
     return props;
   }
@@ -49,6 +49,26 @@ describe("UploadDialog: files", () => {
     expect(screen.getByRole("dialog", { name: "Add icons" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Upload files" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Add files" })).toBeDisabled();
+  });
+
+  it("hides the root folder option when Uncategorized is absent from the sidebar", async () => {
+    setup();
+
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
+  });
+
+  it("hides the root destination option in the copy tab when Uncategorized is absent", async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ id: "p1" }), makeProject({ id: "s1" })], total: 2, page: 1, limit: 100 });
+    vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [makeIcon({ id: "source-icon", name: "Arrow" })], total: 1, page: 1, limit: 200 });
+    setup({ initialTab: "copy" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
   });
 
   it("keeps every add flow in tabs inside the Add icons dialog", async () => {
@@ -154,7 +174,7 @@ describe("UploadDialog: files", () => {
 
   it("uploads with the chosen options and then shows the result", async () => {
     uploadIcons.mockResolvedValue(summary({ created: [makeIcon(), makeIcon()], replaced: [makeIcon()], skipped: [{ name: "Old", reason: "An icon with that name already exists." }], foldersCreated: 2 }));
-    const props = setup({ defaultFolderId: "ui" });
+    const props = setup({ defaultFolderId: "ui", uncategorizedCount: 1 });
     await userEvent.upload(input(), [svgFile("a.svg"), svgFile("b.svg")]);
     const folderPicker = screen.getByRole("button", { name: "Folder: UI" });
     let triggerRect = { x: 180, y: 500, top: 500, right: 620, bottom: 536, left: 180, width: 440, height: 36, toJSON: () => ({}) };
@@ -298,7 +318,7 @@ describe("UploadDialog: paste", () => {
   const addPasteButton = () => screen.getByRole("button", { name: /^Add (?:\d+ )?icons?$/i });
 
   async function openPaste(over: Partial<React.ComponentProps<typeof UploadDialog>> = {}) {
-    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn(), ...over };
+    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn(), ...over, uncategorizedCount: over.uncategorizedCount ?? 0 };
     render(<UploadDialog {...props} />);
     await userEvent.click(screen.getByRole("tab", { name: "Paste SVG Code" }));
     return props;
@@ -326,7 +346,7 @@ describe("UploadDialog: paste", () => {
   });
 
   it("validates the name and SVG code inline, then clears the error as the user types", async () => {
-    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn() };
+    const props = { open: true, projectId: "p1", prefix: "fth", folders, uncategorizedCount: 0, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn() };
     render(<UploadDialog {...props} />);
     await userEvent.click(screen.getByRole("tab", { name: "Paste SVG Code" }));
 
@@ -427,7 +447,7 @@ describe("UploadDialog: paste", () => {
 
   it("shows a refused SVG message below the SVG Code field, not at the foot of the form", async () => {
     pasteIcon.mockRejectedValue(new ApiError("Invalid SVG: the markup could not be parsed.", 400));
-    const props = { open: true, projectId: "p1", prefix: "fth", folders, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn() };
+    const props = { open: true, projectId: "p1", prefix: "fth", folders, uncategorizedCount: 0, defaultFolderId: "ar", onClose: vi.fn(), onUploaded: vi.fn(), onPasted: vi.fn() };
     render(<UploadDialog {...props} />);
     await userEvent.click(screen.getByRole("tab", { name: "Paste SVG Code" }));
 

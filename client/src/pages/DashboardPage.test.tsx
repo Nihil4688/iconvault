@@ -762,6 +762,17 @@ describe("project actions", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Move to group" })).not.toBeInTheDocument();
   });
 
+  it("keeps the more actions button above the stretched project link", async () => {
+    listProjects.mockResolvedValue(reply([mine()]));
+    renderPage();
+
+    const trigger = await screen.findByRole("button", { name: "Actions for Mine" });
+    expect(trigger.parentElement).toHaveClass("relative", "z-10");
+
+    await userEvent.click(trigger);
+    expect(screen.getByRole("menu", { name: "Actions for Mine" })).toBeInTheDocument();
+  });
+
   it("offers Share Project only on public projects", async () => {
     listProjects.mockResolvedValue(reply([mine(), makeProject({ id: "pub2", name: "Shared", visibility: "public" })]));
     renderPage();

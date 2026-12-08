@@ -41,6 +41,22 @@ describe("FolderDropdownSelect", () => {
     expect(screen.getByRole("menu", { name: "Folder" })).toHaveStyle({ top: "540px" });
   });
 
+  it("can hide the root option while keeping regular folders selectable", async () => {
+    render(
+      <FolderDropdownSelect
+        value=""
+        folders={[makeFolder({ id: "ui", name: "UI" })]}
+        onChange={vi.fn()}
+        showRootOption={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
+  });
+
   it("does not continue a child connector between separate root folders", async () => {
     const folders = [
       makeFolder({ id: "parent-a", name: "Parent A" }),

@@ -23,6 +23,7 @@ type FolderDropdownSelectProps = {
   label?: string;
   rootLabel?: string;
   rootValue?: string;
+  showRootOption?: boolean;
   // When set, adds a leading option (value "all") for filters that can also mean "every folder".
   allLabel?: string;
   // Append each folder's icon count (including subfolders), e.g. "Header (3 icons)".
@@ -31,7 +32,7 @@ type FolderDropdownSelectProps = {
   disabled?: boolean;
 };
 
-export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Project Root)", rootValue, allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
+export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Project Root)", rootValue, showRootOption = true, allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<CSSProperties | null>(null);
@@ -96,6 +97,9 @@ export default function FolderDropdownSelect({ value, folders, onChange, id, lab
       };
     }),
   ];
+  const menuOptions = showRootOption
+    ? options
+    : options.filter((option) => option.value !== (rootValue || ""));
 
   const selectedOption = options.find((option) => option.value === value) ?? options[0];
   const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
@@ -213,7 +217,10 @@ export default function FolderDropdownSelect({ value, folders, onChange, id, lab
         disabled={disabled}
         onClick={() => {
           if (open) setOpen(false);
-          else openAndFocus(options.findIndex((option) => option.value === value));
+          else {
+            const selectedIndex = menuOptions.findIndex((option) => option.value === value);
+            openAndFocus(selectedIndex < 0 ? 0 : selectedIndex);
+          }
         }}
         onKeyDown={onTriggerKeyDown}
         className={cn(
@@ -244,7 +251,7 @@ export default function FolderDropdownSelect({ value, folders, onChange, id, lab
           style={menuPosition ?? { position: "fixed", visibility: "hidden" }}
           className="fixed left-0 right-auto top-0 z-50 mt-0 max-h-55 w-full min-w-0 max-w-none overflow-y-auto whitespace-normal rounded-lg border border-border bg-popover px-1 pb-1 text-popover-foreground shadow-xl custom-scrollbar"
         >
-          {options.map((option) => {
+          {menuOptions.map((option) => {
             const selected = value === option.value;
             const depth = option.depth;
             const connectorLeft = depth > 0 ? getConnectorLeft(depth) : 0;

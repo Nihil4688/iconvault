@@ -186,7 +186,8 @@ export default function SpriteTab() {
                 <FolderDropdownSelect
                   id="sprite-scope-folder"
                   rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"}
-                  rootValue={folderList.uncategorizedCount > 0 ? "root" : undefined}
+                  rootValue="root"
+                  showRootOption={folderList.uncategorizedCount > 0}
                   showCounts
                   value={folderChoice}
                   folders={folderList.folders}

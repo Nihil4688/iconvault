@@ -67,7 +67,7 @@ export default function ProjectCard({ project, currentUserId, highlight, onEdit,
           )}
           {project.isArchived && <Badge icon={<Archive aria-hidden="true" className="h-3 w-3" />}>Draft</Badge>}
         </div>
-        <ActionMenu label={`Actions for ${project.name}`} actions={actions} className="shrink-0" />
+        <ActionMenu label={`Actions for ${project.name}`} actions={actions} className="z-10 shrink-0" />
       </div>
 
       <div className="flex items-center gap-2.5">

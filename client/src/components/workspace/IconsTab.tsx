@@ -332,6 +332,7 @@ export default function IconsTab() {
         projectId={project.id}
         prefix={project.prefix}
         folders={folderList.folders}
+        uncategorizedCount={folderList.uncategorizedCount}
         defaultFolderId={currentFolderId}
         onClose={() => setDialog(null)}
         onUploaded={(summary) => {
