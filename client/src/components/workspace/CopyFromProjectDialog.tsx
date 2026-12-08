@@ -20,6 +20,7 @@ export type CopyFromProjectDialogProps = {
   open: boolean;
   targetProjectId: string;
   targetFolders: FolderWithCount[];
+  showRootOption?: boolean;
   defaultFolderId: string | null;
   onClose: () => void;
   onCopied: (summary: UploadSummary) => void;
@@ -39,7 +40,7 @@ export default function CopyFromProjectDialog({ open, onClose, ...rest }: CopyFr
   );
 }
 
-export function CopyFromProjectForm({ targetProjectId, targetFolders, defaultFolderId, onClose, onCopied, active = true }: Omit<CopyFromProjectDialogProps, "open"> & { active?: boolean }) {
+export function CopyFromProjectForm({ targetProjectId, targetFolders, showRootOption = true, defaultFolderId, onClose, onCopied, active = true }: Omit<CopyFromProjectDialogProps, "open"> & { active?: boolean }) {
   const projects = useResource("copy-sources", () => listProjects({ scope: "all", status: "active", limit: 100 }));
   const sources = (projects.data?.projects ?? []).filter((p) => p.id !== targetProjectId);
 
@@ -254,7 +255,7 @@ export function CopyFromProjectForm({ targetProjectId, targetFolders, defaultFol
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <FolderDropdownSelect id="copy-destination-folder" label="Destination Folder" value={folderId} folders={targetFolders} onChange={setFolderId} />
+            <FolderDropdownSelect id="copy-destination-folder" label="Destination Folder" value={folderId} folders={targetFolders} showRootOption={showRootOption} onChange={setFolderId} />
           </div>
           <div>
             <label htmlFor="copy-duplicate-strategy" className="mb-1.5 block text-sm font-medium text-foreground">If an Icon with That Name Exists</label>

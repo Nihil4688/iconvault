@@ -25,6 +25,7 @@ type UploadDialogProps = {
   projectId: string;
   prefix: string;
   folders: FolderWithCount[];
+  uncategorizedCount: number;
   // The folder to start with (the one currently open), or null for the project root.
   defaultFolderId: string | null;
   onClose: () => void;
@@ -68,7 +69,7 @@ function pastedFileName(title: string | null, fallback: string): string {
   return `${name || fallback}.svg`;
 }
 
-function UploadForm({ projectId, prefix, folders, defaultFolderId, onClose, onUploaded, onCopied, onPasted, initialTab = "files" }: Omit<UploadDialogProps, "open">) {
+function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFolderId, onClose, onUploaded, onCopied, onPasted, initialTab = "files" }: Omit<UploadDialogProps, "open">) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [files, setFiles] = useState<File[]>([]);
   const [problems, setProblems] = useState<{ file: string; message: string }[]>([]);
@@ -306,7 +307,7 @@ function UploadForm({ projectId, prefix, folders, defaultFolderId, onClose, onUp
     <div className="mt-4 grid gap-3 sm:grid-cols-2">
       <div>
         <label htmlFor="upload-folder" className="mb-1.5 block text-sm font-medium text-foreground">Folder</label>
-        <FolderDropdownSelect id="upload-folder" value={folderId} folders={folders} onChange={setFolderId} />
+        <FolderDropdownSelect id="upload-folder" value={folderId} folders={folders} showRootOption={uncategorizedCount > 0} onChange={setFolderId} />
         {tab === "files" && <p className="mt-1 text-xs text-muted-foreground">A ZIP's folders are created inside it.</p>}
       </div>
       <div>
@@ -464,6 +465,7 @@ function UploadForm({ projectId, prefix, folders, defaultFolderId, onClose, onUp
         <CopyFromProjectForm
           targetProjectId={projectId}
           targetFolders={folders}
+          showRootOption={uncategorizedCount > 0}
           defaultFolderId={defaultFolderId}
           active={tab === "copy"}
           onClose={onClose}
