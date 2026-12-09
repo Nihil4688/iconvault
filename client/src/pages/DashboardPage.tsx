@@ -466,6 +466,7 @@ export default function DashboardPage() {
         onSaved={(saved) => {
           projects.reload();
           projectGroups.reload();
+          if (form?.mode === "create") setFilter("group", saved.groupId ?? "ungrouped", "all");
           showToast(form?.mode === "edit" ? `Saved “${saved.name}”.` : `Created “${saved.name}”.`, "success", form?.mode === "edit" ? undefined : [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${saved.id}`) }]);
         }}
       />
