@@ -51,6 +51,23 @@ describe("UploadDialog: files", () => {
     expect(screen.getByRole("button", { name: "Add files" })).toBeDisabled();
   });
 
+  it("scrolls upload content without moving the dialog header, tabs, or footer", async () => {
+    setup();
+
+    const dialog = screen.getByRole("dialog", { name: /Add Icons/i });
+    const content = dialog.querySelector('[data-slot="dialog-content"]');
+    const form = content?.querySelector("form");
+    const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+
+    expect(form).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(content?.querySelector('[role="tablist"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-slot="dialog-header"]')).not.toContainElement(form ?? null);
+    expect(footer).not.toContainElement(form ?? null);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Paste SVG Code" }));
+    expect(content?.querySelector("form")).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+  });
+
   it("hides the root folder option when Uncategorized is absent from the sidebar", async () => {
     setup();
 
