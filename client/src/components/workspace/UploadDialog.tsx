@@ -90,6 +90,14 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pastedSvgs = useMemo(() => splitPastedSvgs(pasteCode), [pasteCode]);
   function addFiles(chosen: File[]) {
+    const supported = chosen.filter((file) => isSvgOrZip(file) || isMetrop(file) || isIconFont(file));
+    const hasNonSvg = supported.some((file) => !/\.svg$/i.test(file.name));
+    const alreadyHasNonSvg = files.some((file) => !/\.svg$/i.test(file.name));
+    if ((supported.length > 1 && hasNonSvg) || (alreadyHasNonSvg && hasNonSvg)) {
+      setError("Select a single file to upload.");
+      return;
+    }
+
     const checked = checkFiles([...files, ...chosen]);
     setFiles(checked.accepted);
     setProblems(checked.problems);
@@ -391,6 +399,8 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
             </Button>
           </div>
 
+          {errorMessage}
+
           {problems.length > 0 && (
             <ul aria-label="Files Not Accepted" className="mt-3 space-y-1 text-sm text-destructive">
               {problems.map((problem, index) => (
@@ -416,7 +426,6 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
           )}
 
           {options}
-          {errorMessage}
           {progress && (
             <p role="status" className="mt-3 text-sm text-muted-foreground">
               Uploading batch {Math.min(progress.done + 1, progress.total)} of {progress.total}…

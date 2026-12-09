@@ -43,6 +43,9 @@ describe("UploadDialog: files", () => {
     return props;
   }
   const input = () => screen.getByTestId("file-input") as HTMLInputElement;
+  function selectFilesOneAtATime(files: File[]) {
+    for (const file of files) fireEvent.change(input(), { target: { files: [file] } });
+  }
 
   it("starts on the files tab with nothing to upload", () => {
     setup();
@@ -131,16 +134,51 @@ describe("UploadDialog: files", () => {
 
     const input = screen.getByTestId("file-input") as HTMLInputElement;
     expect(input.accept).toContain(".ttf");
-    await userEvent.upload(input, [
-      new File([spriteXml], "icons.svg", { type: "image/svg+xml" }),
-      new File(["font"], "icons.ttf", { type: "font/ttf" }),
-    ]);
+    await userEvent.upload(input, new File([spriteXml], "icons.svg", { type: "image/svg+xml" }));
+    await userEvent.upload(input, new File(["font"], "icons.ttf", { type: "font/ttf" }));
     await userEvent.click(screen.getByRole("button", { name: "Add 2 files" }));
 
     expect(await screen.findByText("Added 2 icons.")).toBeInTheDocument();
     expect(uploadIcons).toHaveBeenCalledWith("p1", [expect.objectContaining({ name: "home.svg" })], { folderId: null, strategy: "rename", optimize: false, tags: [] });
     expect(importFont).toHaveBeenCalledTimes(1);
     expect(importFont).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "icons.ttf" }), null, { folderId: null, strategy: "rename", optimize: false, privateUseOnly: true });
+  });
+
+  it("allows multiple SVGs in one selection", async () => {
+    setup();
+
+    await userEvent.upload(input(), [svgFile("arrow.svg"), svgFile("home.svg")]);
+
+    expect(screen.getByText("arrow.svg")).toBeInTheDocument();
+    expect(screen.getByText("home.svg")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add 2 files" })).toBeEnabled();
+  });
+
+  it("rejects a selection with multiple supported files when any is not an SVG", async () => {
+    setup();
+
+    await userEvent.upload(input(), [
+      svgFile("arrow.svg"),
+      new File(["font"], "icons.ttf", { type: "font/ttf" }),
+      new File(["archive"], "icons.zip", { type: "application/zip" }),
+    ]);
+
+    const dropzone = screen.getByText("Choose files or drag & drop them here").parentElement;
+    const error = screen.getByRole("alert");
+    expect(error).toHaveTextContent("Select a single file to upload.");
+    expect(dropzone?.nextElementSibling).toBe(error);
+    expect(screen.queryByRole("list", { name: "Files to add" })).not.toBeInTheDocument();
+  });
+
+  it("allows only one non-SVG file in the staged selection", async () => {
+    setup();
+
+    await userEvent.upload(input(), new File(["first archive"], "icons.zip", { type: "application/zip" }));
+    await userEvent.upload(input(), new File(["second archive"], "more-icons.zip", { type: "application/zip" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Select a single file to upload.");
+    expect(screen.getByText("icons.zip")).toBeInTheDocument();
+    expect(screen.queryByText("more-icons.zip")).not.toBeInTheDocument();
   });
 
   it("converts uploaded METROP icon projects to SVGs for the normal upload flow", async () => {
@@ -180,10 +218,11 @@ describe("UploadDialog: files", () => {
     expect(screen.getByText("dropped.svg")).toBeInTheDocument();
   });
 
-  it("accepts dropped sprite and icon-font files", () => {
+  it("accepts dropped sprite and icon-font files individually", () => {
     setup();
     const zone = screen.getByText("Choose files or drag & drop them here").parentElement as HTMLElement;
-    fireEvent.drop(zone, { dataTransfer: { files: [svgFile("sprite.svg"), new File(["font"], "icons.woff2")] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [svgFile("sprite.svg")] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["font"], "icons.woff2")] } });
     expect(screen.getByText("sprite.svg")).toBeInTheDocument();
     expect(screen.getByText("icons.woff2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add 2 files" })).toBeEnabled();
@@ -297,7 +336,7 @@ describe("UploadDialog: files", () => {
   it("sends a large selection in server-sized batches and combines the results", async () => {
     uploadIcons.mockImplementation(async (_id, files) => summary({ created: files.map((f) => makeIcon({ name: f.name })), foldersCreated: 1 }));
     const props = setup();
-    await userEvent.upload(input(), Array.from({ length: 250 }, (_, i) => new File(["zip"], `pack${i}.zip`)));
+    await selectFilesOneAtATime(Array.from({ length: 250 }, (_, i) => new File(["zip"], `pack${i}.zip`)));
     await userEvent.click(screen.getByRole("button", { name: "Add 250 files" }));
     expect(await screen.findByText("Added 250 icons.")).toBeInTheDocument();
     expect(uploadIcons.mock.calls.map((call) => (call[1] as File[]).length)).toEqual([200, 50]);
@@ -308,7 +347,7 @@ describe("UploadDialog: files", () => {
   it("keeps what was uploaded and says what was not when a later batch fails", async () => {
     uploadIcons.mockResolvedValueOnce(summary({ created: Array.from({ length: 200 }, () => makeIcon()) })).mockRejectedValue(new ApiError("The server answered 500.", 500));
     const props = setup();
-    await userEvent.upload(input(), Array.from({ length: 250 }, (_, i) => new File(["zip"], `pack${i}.zip`)));
+    await selectFilesOneAtATime(Array.from({ length: 250 }, (_, i) => new File(["zip"], `pack${i}.zip`)));
     await userEvent.click(screen.getByRole("button", { name: "Add 250 files" }));
     expect(await screen.findByText("Added 200 icons.")).toBeInTheDocument();
     expect(screen.getByText("The rest of the files")).toBeInTheDocument();
