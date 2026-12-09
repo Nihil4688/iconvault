@@ -726,14 +726,31 @@ describe("creating a project", () => {
       { id: "g1", name: "Design", projectCount: 0, canManage: true },
       { id: "g2", name: "Someone else's group", projectCount: 1, canManage: false },
     ]);
-    vi.mocked(projectsApi.createProject).mockResolvedValue(makeDetail({ id: "new2", name: "Grouped" }));
+    vi.mocked(projectsApi.createProject).mockResolvedValue(makeDetail({ id: "new2", name: "Grouped", groupId: "g1" }));
     const dialog = await open();
     expect(within(dialog).queryByRole("option", { name: "Someone else's group" })).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Name/ }), "Grouped");
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Group" }), "g1");
+    listProjects.mockResolvedValue(reply([makeProject({ id: "new2", name: "Grouped", groupId: "g1" })]));
     await userEvent.click(within(dialog).getByRole("button", { name: /Create project/i }));
 
     expect(projectsApi.createProject).toHaveBeenCalledWith(expect.objectContaining({ name: "Grouped", groupId: "g1" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/?group=g1"));
+    expect(await screen.findByRole("heading", { name: "Grouped" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Workspace projects" })).getByRole("button", { name: "Show projects in Design" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens the ungrouped section after creating an ungrouped project", async () => {
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([{ id: "g1", name: "Design", projectCount: 0, canManage: true }]);
+    vi.mocked(projectsApi.createProject).mockResolvedValue(makeDetail({ id: "new3", name: "Loose", groupId: null }));
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Name/ }), "Loose");
+    listProjects.mockResolvedValue(reply([makeProject({ id: "new3", name: "Loose", groupId: null })]));
+    await userEvent.click(within(dialog).getByRole("button", { name: /Create project/i }));
+
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/?group=ungrouped"));
+    expect(await screen.findByRole("heading", { name: "Loose" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Workspace projects" })).getByRole("button", { name: /Ungrouped/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps the dialog open and shows the server's message when saving fails", async () => {
