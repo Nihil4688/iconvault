@@ -291,6 +291,22 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.deepEqual((await h.call(owner.token, "GET", "/api/projects/groups")).body.groups[0].projectCount, 1);
     });
 
+    it("rejects group names already used by another owner, case-insensitively", async () => {
+      const name = `Shared ${new mongoose.Types.ObjectId()}`;
+      const created = await h.call(owner.token, "POST", "/api/projects/groups", { name });
+      assert.equal(created.status, 201);
+
+      const duplicate = await h.call(other.token, "POST", "/api/projects/groups", { name: name.toLowerCase() });
+      assert.equal(duplicate.status, 409);
+      assert.match(duplicate.body.error, /already exists/i);
+
+      const otherGroup = await h.call(other.token, "POST", "/api/projects/groups", { name: "Other group" });
+      assert.equal(otherGroup.status, 201);
+      const renamedDuplicate = await h.call(other.token, "PATCH", `/api/projects/groups/${otherGroup.body.id}`, { name: name.toLowerCase() });
+      assert.equal(renamedDuplicate.status, 409);
+      assert.match(renamedDuplicate.body.error, /already exists/i);
+    });
+
     it("rejects malformed group names", async () => {
       assert.equal((await h.call(owner.token, "POST", "/api/projects/groups", { name: "" })).status, 400);
       assert.equal((await h.call(owner.token, "POST", "/api/projects/groups", { name: "x".repeat(51) })).status, 400);

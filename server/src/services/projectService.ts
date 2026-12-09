@@ -219,7 +219,7 @@ export async function listProjectGroups(actor: SignedInActor) {
 export async function createProjectGroup(actor: SignedInActor, name: string) {
   const ownerId = new mongoose.Types.ObjectId(actor.id);
   const nameKey = name.toLowerCase();
-  const existing = await ProjectGroup.findOne({ ownerId, nameKey }).select({ name: 1 }).lean();
+  const existing = await ProjectGroup.findOne({ nameKey }).select({ name: 1 }).lean();
   if (existing) throw new ConflictError(`Group name "${existing.name}" already exists.`);
   const group = await ProjectGroup.create({ ownerId, name, nameKey });
   return { id: String(group._id), name: group.name, projectCount: 0, canManage: true };
@@ -231,7 +231,7 @@ export async function updateProjectGroup(actor: SignedInActor, groupId: Id, name
   if (!group) throw new NotFoundError("Project group not found.");
 
   const nameKey = name.toLowerCase();
-  const duplicate = await ProjectGroup.findOne({ ownerId, _id: { $ne: group._id }, nameKey }).select({ name: 1 }).lean();
+  const duplicate = await ProjectGroup.findOne({ _id: { $ne: group._id }, nameKey }).select({ name: 1 }).lean();
   if (duplicate) throw new ConflictError(`Group name "${duplicate.name}" already exists.`);
 
   group.name = name;

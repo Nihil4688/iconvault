@@ -359,7 +359,7 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
       ]}
     >
       {tab === "files" && (
-        <form onSubmit={uploadFiles}>
+        <form onSubmit={uploadFiles} className="min-h-0 flex-1 overflow-y-auto scrollbar-thin scrollbar-gutter-both">
           <div
             onDragOver={(event) => {
               event.preventDefault();
@@ -433,7 +433,7 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
         </form>
       )}
       {tab === "paste" && (
-        <form onSubmit={pasteCodeSubmit} noValidate>
+        <form onSubmit={pasteCodeSubmit} noValidate className="min-h-0 flex-1 overflow-y-auto scrollbar-thin scrollbar-gutter-both">
           <div className="space-y-3">
             <TextField label="Name" hint="For multiple SVGs, each <title> is used as the name; otherwise this name is numbered." value={pasteName} placeholder="Pasted icon" maxLength={100} autoComplete="off" error={pasteErrors.name} onChange={(event) => { setPasteName(event.target.value); if (pasteErrors.name) setPasteErrors((prev) => ({ ...prev, name: undefined })); }} required={!pastedSvgs} />
             <TextAreaField label="SVG Code" labelInfo="Paste one or more complete SVG elements." value={pasteCode} rows={8} spellCheck={false} required error={pasteErrors.code} className="font-mono text-xs" placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">…</svg>' onChange={(event) => { setPasteCode(event.target.value); if (pasteErrors.code) setPasteErrors((prev) => ({ ...prev, code: undefined })); }} />
