@@ -517,12 +517,13 @@ export async function restoreVersion(icon: IconDocument, versionId: Id): Promise
 export async function moveToTrash(icon: IconDocument): Promise<IconDocument> {
   if (!icon.deletedAt) {
     icon.deletedAt = new Date();
+    icon.codepoint = null;
     await icon.save();
   }
   return icon;
 }
 
-// Takes an icon out of the trash. If its id or codepoint was taken in the meantime, the icon gets a free id (with a numbered name) and loses the codepoint; what changed is reported.
+// Takes an icon out of the trash with a fresh codepoint in font projects.
 export async function restoreFromTrash(icon: IconDocument): Promise<{ icon: IconDocument; adjusted: string[] }> {
   const adjusted: string[] = [];
   if (!icon.deletedAt) return { icon, adjusted };
@@ -534,12 +535,12 @@ export async function restoreFromTrash(icon: IconDocument): Promise<{ icon: Icon
     icon.name = `${icon.name.slice(0, 100 - ` (${free.n})`.length)} (${free.n})`;
     adjusted.push(`id changed to "${free.slug}" because the old one is in use`);
   }
-  if (icon.codepoint) {
-    const cpTaken = await Icon.exists({ projectId: icon.projectId, codepoint: icon.codepoint, deletedAt: null, _id: { $ne: icon._id } });
-    if (cpTaken) {
-      adjusted.push(`codepoint ${icon.codepoint} cleared because it is in use`);
-      icon.codepoint = null;
-    }
+  const project = await Project.findById(icon.projectId).select({ purpose: 1 }).lean();
+  if (!project) throw new ConflictError("The project is no longer available.");
+  icon.codepoint = null;
+  if (project.purpose === "font") {
+    icon.codepoint = await allocateNextCodepoint(icon.projectId);
+    adjusted.push(`codepoint changed to ${icon.codepoint} to continue the project sequence`);
   }
   icon.deletedAt = null;
   await icon.save();
@@ -574,7 +575,10 @@ export async function batchDelete(projectId: Id, ids: Id[], permanent: boolean) 
     const deleted = await deleteIconsAndVersions({ projectId, _id: { $in: ids }, deletedAt: { $ne: null } });
     return { requested: ids.length, matched: deleted };
   }
-  const result = await Icon.updateMany({ projectId, _id: { $in: ids }, deletedAt: null }, { $set: { deletedAt: new Date() } });
+  const result = await Icon.updateMany(
+    { projectId, _id: { $in: ids }, deletedAt: null },
+    { $set: { deletedAt: new Date(), codepoint: null } },
+  );
   return { requested: ids.length, matched: result.matchedCount };
 }
 
@@ -582,7 +586,12 @@ export async function batchDelete(projectId: Id, ids: Id[], permanent: boolean) 
 export async function trashUncategorized(projectId: Id) {
   const icons = await Icon.find({ projectId, folderId: null, deletedAt: null }, { _id: 1 }).lean();
   const ids = icons.map((icon) => String(icon._id));
-  if (ids.length > 0) await Icon.updateMany({ projectId, _id: { $in: icons.map((icon) => icon._id) }, deletedAt: null }, { $set: { deletedAt: new Date() } });
+  if (ids.length > 0) {
+    await Icon.updateMany(
+      { projectId, _id: { $in: icons.map((icon) => icon._id) }, deletedAt: null },
+      { $set: { deletedAt: new Date(), codepoint: null } },
+    );
+  }
   return { ids, matched: ids.length };
 }
 

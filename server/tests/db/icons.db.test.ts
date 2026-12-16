@@ -492,16 +492,29 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.match(restored.body.adjusted[0], /id changed/);
     });
 
-    it("clears a codepoint that was taken while the icon was in the trash", async () => {
-      const p = await newProject("Trash codepoints");
+    it("clears a trashed codepoint and assigns a new one after the existing icons", async () => {
+      const p = await newProject("Trash codepoints", { purpose: "font" });
       const x = await mk(p.id, "X");
       const y = await mk(p.id, "Y");
-      await h.call(owner.token, "PATCH", `/api/icons/${x.id}`, { codepoint: "E020" });
-      await h.call(owner.token, "DELETE", `/api/icons/${x.id}`);
-      assert.equal((await h.call(owner.token, "PATCH", `/api/icons/${y.id}`, { codepoint: "E020" })).status, 200);
+      assert.ok(x.codepoint && y.codepoint);
+      const deleted = await h.call(owner.token, "DELETE", `/api/icons/${x.id}`);
+      assert.equal(deleted.body.codepoint, null);
+      const z = await mk(p.id, "Z");
       const r = await h.call(owner.token, "POST", `/api/icons/${x.id}/restore`);
-      assert.equal(r.body.icon.codepoint, null);
-      assert.match(r.body.adjusted.join(" "), /codepoint E020 cleared/);
+      assert.equal(r.body.icon.codepoint, (Number.parseInt(z.codepoint, 16) + 1).toString(16).toUpperCase().padStart(4, "0"));
+      assert.notEqual(r.body.icon.codepoint, x.codepoint);
+    });
+
+    it("clears codepoints on batch trash and allocates new ones on batch restore", async () => {
+      const p = await newProject("Batch trash codepoints", { purpose: "font" });
+      const x = await mk(p.id, "Batch X");
+      await mk(p.id, "Batch Y");
+      const deleted = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/batch/delete`, { iconIds: [x.id] });
+      assert.equal(deleted.body.matched, 1);
+      assert.equal((await Icon.findById(x.id)).codepoint, null);
+      const restored = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/batch/restore`, { iconIds: [x.id] });
+      assert.equal(restored.body.matched, 1);
+      assert.notEqual((await Icon.findById(x.id)).codepoint, x.codepoint);
     });
 
     it("restoring an icon that is not in the trash changes nothing", async () => {
