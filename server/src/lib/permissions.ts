@@ -9,6 +9,7 @@
 //   not signed in    nothing
 //
 // Someone becomes editor or viewer by being added to the project, or through general access for the owner's organization. The higher of the two counts.
+// A private project is view only for everyone it is shared with: there are no editors until it is opened to the organization or made public.
 // The same visibility rule exists as a database filter in projectVisibility.ts.
 
 export type Actor = { id: string; isAdmin: boolean; organizationId?: string | null } | null | undefined;
@@ -45,6 +46,11 @@ function isOwner(actor: NonNullable<Actor>, project: ProjectAccessInfo): boolean
   return project.ownerId != null && String(project.ownerId) === String(actor.id);
 }
 
+// Whether people can be editors of this project. A role saved earlier is kept, and counts again when the project stops being private.
+export function allowsEditors(project: Pick<ProjectAccessInfo, "visibility">): boolean {
+  return project.visibility !== "private";
+}
+
 // The role sharing gives the actor; null when the project is not open to them. Owners and admins are handled by the callers.
 function sharedRole(actor: NonNullable<Actor>, project: ProjectAccessInfo): ShareRole | null {
   if (project.isArchived === true) return null;
@@ -55,7 +61,7 @@ function sharedRole(actor: NonNullable<Actor>, project: ProjectAccessInfo): Shar
     roles.push(project.organizationRole ?? "viewer");
   }
   if (project.visibility === "public") roles.push("viewer");
-  if (roles.includes("editor")) return "editor";
+  if (roles.includes("editor") && allowsEditors(project)) return "editor";
   return roles.length > 0 ? "viewer" : null;
 }
 

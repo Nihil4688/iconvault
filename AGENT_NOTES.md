@@ -6,6 +6,21 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-16: Private libraries are view only
+
+- **Branch:** `share-module`
+- **What changed:**
+  - In the Share box of a private library, "Can view" is plain text instead of a dropdown, both for new people and for people already added. An X removes someone.
+  - "Allow editors to share this library" is hidden there, because a private library has no editors.
+  - The server applies the same rule, so nobody can edit a private library they do not own (admins still can).
+  - Libraries open to the organization or public still offer Can view and Can edit.
+- **Why:** requested by the user.
+- **Good to know:** an editor of a library that becomes private can only view it. The saved role is kept, so they can edit again if it is opened to the organization or made public.
+- **Main files:** server `lib/permissions.ts` (`allowsEditors`), `services/sharingService.ts`; client `SharingPanel.tsx`.
+- **Database:** no migration.
+- **Tested:** 192 server unit tests, 16 sharing database tests and 40 client tests (Share box, other project components, home screen) pass. Checked in a browser with made-up users.
+- **Committed:** yes, on `share-module`.
+
 ## 2026-12-16: New library manager design
 
 - **Branch:** `share-module`

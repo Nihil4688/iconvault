@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { isSingleTenantMicrosoft } from "../lib/admins.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
-import { canShare, describeAccess, editorsCanShare, type ShareRole } from "../lib/permissions.js";
+import { allowsEditors, canShare, describeAccess, editorsCanShare, type ShareRole } from "../lib/permissions.js";
 import type { addPeopleSchema, updateSharingSchema } from "../lib/validation.js";
 import Organization from "../models/Organization.js";
 import Project, { MAX_SHARES, type ProjectDoc } from "../models/Project.js";
@@ -48,7 +48,7 @@ export async function getSharing(project: ProjectDocument, actor: SignedInActor)
     people: project.shares.flatMap((share) => {
       const user = byId.get(String(share.userId));
       if (!user || (!full && String(user._id) !== actor.id)) return [];
-      return [{ ...toPerson(user), role: share.role, addedBy: full ? (byId.get(String(share.addedBy))?.displayName ?? null) : null, addedAt: share.addedAt }];
+      return [{ ...toPerson(user), role: allowsEditors(project) ? share.role : "viewer", addedBy: full ? (byId.get(String(share.addedBy))?.displayName ?? null) : null, addedAt: share.addedAt }];
     }),
     access: describeAccess(actor, project),
   };
@@ -111,8 +111,13 @@ async function reload(projectId: Id): Promise<ProjectDocument> {
   return project;
 }
 
+function assertRoleAllowed(project: ProjectDocument, role: ShareRole): void {
+  if (role === "editor" && !allowsEditors(project)) throw new BadRequestError("People can only view a private library.");
+}
+
 // Adds people with one role. Someone who already has access is left as they are, so an editor can never lower another person's role this way. All entries are checked before anyone is added.
 export async function addPeople(project: ProjectDocument, refs: PersonRef[], role: ShareRole, actor: SignedInActor): Promise<{ project: ProjectDocument; added: Id[] }> {
+  assertRoleAllowed(project, role);
   const ids = new Map<string, Id>();
   for (const ref of refs) {
     const id = await resolvePerson(ref, actor);
@@ -141,6 +146,7 @@ export async function addPeople(project: ProjectDocument, refs: PersonRef[], rol
 }
 
 export async function changeRole(project: ProjectDocument, userId: Id, role: ShareRole): Promise<ProjectDocument> {
+  assertRoleAllowed(project, role);
   const result = await Project.updateOne({ _id: project._id, "shares.userId": userId }, { $set: { "shares.$.role": role } }, { timestamps: false });
   if (result.matchedCount === 0) throw new NotFoundError("That person does not have access to this project.");
   return reload(project._id);

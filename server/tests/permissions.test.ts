@@ -109,8 +109,9 @@ describe("shared projects", () => {
 
   const cases: [string, Actor, ProjectAccessInfo, [boolean, boolean, boolean, boolean]][] = [
     ["a viewer only views", other, sharedAs("viewer"), [true, false, false, false]],
-    ["an editor edits and shares, but never manages", other, sharedAs("editor"), [true, true, true, false]],
-    ["an editor cannot share when the owner turned it off", other, sharedAs("editor", { allowEditorSharing: false }), [true, true, false, false]],
+    ["an editor edits and shares, but never manages", other, sharedAs("editor", { visibility: "public" }), [true, true, true, false]],
+    ["a private project is view only, even for someone saved as editor", other, sharedAs("editor"), [true, false, false, false]],
+    ["an editor cannot share when the owner turned it off", other, sharedAs("editor", { visibility: "public", allowEditorSharing: false }), [true, true, false, false]],
     ["a draft is closed to people it is shared with", other, sharedAs("editor", { isArchived: true }), [false, false, false, false]],
     ["a share with someone else gives nothing", other, { ...base, shares: [{ userId: ADMIN_ID, role: "editor" }] }, [false, false, false, false]],
     ["organization access lets a colleague view", colleague, org(), [true, false, false, false]],
@@ -120,7 +121,7 @@ describe("shared projects", () => {
     ["a missing organization on both sides is not a match", other, org({ organizationId: null }), [false, false, false, false]],
     ["an organization draft is closed", colleague, org({ isArchived: true }), [false, false, false, false]],
     ["a leftover organization on a private project gives nothing", colleague, { ...base, organizationId: ORG, organizationRole: "editor" }, [false, false, false, false]],
-    ["the higher role wins: editor by name, public project", other, sharedAs("editor", { visibility: "public" }), [true, true, true, false]],
+    ["the higher role wins: editor by name, organization viewer", colleague, { ...org(), shares: [{ userId: OTHER_ID, role: "editor" }] }, [true, true, true, false]],
     ["the higher role wins: viewer by name, organization editor", colleague, { ...org({ organizationRole: "editor" }), shares: [{ userId: OTHER_ID, role: "viewer" }] }, [true, true, true, false]],
     ["the owner shares even when editors may not", actors.owner, sharedAs("editor", { allowEditorSharing: false }), [true, true, true, true]],
   ];

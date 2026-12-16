@@ -59,8 +59,25 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
     assert.equal(await open(ann, id), 404);
   });
 
-  it("lets an editor change content and add people, but not manage", async () => {
+  it("keeps a private project view only, also for someone who was an editor before", async () => {
     const id = await make();
+    assert.equal((await share(owner, id, ann, "editor")).status, 400);
+    assert.equal(await open(ann, id), 404);
+    await share(owner, id, ann);
+    const role = (value: string) => h.call(owner.token, "PATCH", `/api/projects/${id}/sharing/people/${ann.id}`, { role: value });
+    assert.equal((await role("editor")).status, 400);
+    await access(owner, id, { visibility: "organization" });
+    assert.equal((await role("editor")).status, 200);
+    assert.ok((await addIcon(ann, id, "star")).status < 300);
+    const closed = (await access(owner, id, { visibility: "private" })).body;
+    assert.equal(closed.people.find((p: any) => p.id === ann.id).role, "viewer");
+    assert.equal(await open(ann, id), 200);
+    assert.equal((await addIcon(ann, id, "moon")).status, 403);
+    assert.equal((await share(ann, id, ben)).status, 403);
+  });
+
+  it("lets an editor change content and add people, but not manage", async () => {
+    const id = await make(owner, { visibility: "public" });
     await share(owner, id, ann, "editor");
     assert.ok((await addIcon(ann, id, "heart")).status < 300);
     const added = await share(ann, id, ben, "editor");
@@ -76,7 +93,7 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
   });
 
   it("does not change the role of someone who already has access", async () => {
-    const id = await make();
+    const id = await make(owner, { visibility: "public" });
     await share(owner, id, ben, "editor");
     await share(owner, id, ann, "editor");
     assert.equal((await share(ann, id, ben, "viewer")).status, 409);
@@ -173,7 +190,7 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
 
   it("keeps drafts closed, and reopens them when active again", async () => {
     const id = await make();
-    await share(owner, id, ann, "editor");
+    await share(owner, id, ann);
     await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: true });
     assert.equal(await open(ann, id), 404);
     await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: false });
@@ -188,7 +205,9 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
         for (const draft of [false, true]) {
           const id = await make(owner, { groupId: group });
           await addIcon(owner, id, "zebraicon");
-          if (role) await share(owner, id, rival, role);
+          // Added while public, because a private project takes no editors.
+          await access(owner, id, { visibility: "public" });
+          if (role) assert.equal((await share(owner, id, rival, role)).status, 201);
           await access(owner, id, { visibility });
           if (draft) await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: true });
           ids.push(id);
@@ -215,7 +234,7 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
 
   it("cleans up on transfer, account deletion and copy", async () => {
     const id = await make();
-    await share(owner, id, ann, "editor");
+    await share(owner, id, ann);
     await share(owner, id, rival);
     await access(owner, id, { visibility: "organization" });
     const copy = await h.call(ann.token, "POST", `/api/projects/${id}/duplicate`);

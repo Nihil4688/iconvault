@@ -1,4 +1,4 @@
-// The part of the Share box that decides who can open a project, the same for private, organization and public projects. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. The owner and admins can also change roles, remove people and set general access (only these people, the owner's organization, or everyone).
+// The part of the Share box that decides who can open a project, the same for private, organization and public projects. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. A private library is view only for everyone added, so it shows "Can view" instead of a choice. The owner and admins can also change roles, remove people and set general access (only these people, the owner's organization, or everyone).
 import { Building2, Globe, Lock, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { addPeople, changeRole, getSharing, listMembers, removePerson, updateSharing } from "../../api/sharing";
@@ -107,7 +107,7 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
     }
     const people = typed && !picked.some((item) => item.email === typed.email) ? [...picked, typed] : picked;
     if (people.length === 0) return;
-    if (await run(() => addPeople(projectId, people.map((item) => item.ref), role), people.length === 1 ? "Person added." : "People added.")) {
+    if (await run(() => addPeople(projectId, people.map((item) => item.ref), sharing?.visibility === "private" ? "viewer" : role), people.length === 1 ? "Person added." : "People added.")) {
       setPicked([]);
       setText("");
       setListOpen(false);
@@ -162,13 +162,15 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   }
 
   const canManage = sharing.access.canManage;
+  // The server applies the same rule (allowsEditors in permissions.ts).
+  const viewOnly = sharing.visibility === "private";
   const organization = sharing.organization;
   const searching = members.loading || members.data?.forSearch !== text.trim();
   const notFound = listOpen && typedText !== "" && suggestions.length === 0 && !picked.some((item) => item.email === typedText);
   const AccessIcon = ACCESS_ICONS[sharing.visibility];
   const organizationLabel = organization?.name ?? "the owner's organization";
   const accessChoices: { value: ProjectVisibility; label: string; description: string }[] = [
-    { value: "private", label: "Only people with access", description: "Just the people listed above can open it." },
+    { value: "private", label: "Only people with access", description: "Just the people listed above can open it. They can view, not edit." },
     // Offered only when the owner belongs to an organization.
     ...(organization || sharing.visibility === "organization"
       ? [{ value: "organization" as const, label: `Everyone at ${organizationLabel}`, description: `Anyone who signs in with a ${organizationLabel} account can open it.` }]
@@ -222,11 +224,15 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
               onKeyDown={onInputKeyDown}
               className="h-9 min-w-48 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-2 focus:outline-offset-2 focus:outline-ring"
             />
-            <div className="w-32">
-              <SelectField label="Access for new people" hideLabel value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
-                {roleOptions}
-              </SelectField>
-            </div>
+            {viewOnly ? (
+              <span className="flex h-9 items-center px-2 text-sm text-muted-foreground">{ROLE_LABELS.viewer}</span>
+            ) : (
+              <div className="w-32">
+                <SelectField label="Access for new people" hideLabel value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
+                  {roleOptions}
+                </SelectField>
+              </div>
+            )}
             <Button variant="primary" onClick={() => void submit()} disabled={busy || (picked.length === 0 && text.trim() === "")}>
               Add
             </Button>
@@ -269,7 +275,7 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
         </section>
       ) : (
         <p role="note" className="rounded-lg border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
-          {sharing.allowEditorSharing ? "Only the owner and editors can add people to this library." : "Only the owner can add people to this library."}
+          {sharing.allowEditorSharing && !viewOnly ? "Only the owner and editors can add people to this library." : "Only the owner can add people to this library."}
         </p>
       )}
 
@@ -291,7 +297,21 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
           {sharing.people.map((person) => (
             <li key={person.id} className="flex items-center gap-3">
               <PersonLine person={person} note={person.id === currentUser?.id ? "You" : person.addedBy ? `Added by ${person.addedBy}` : null} />
-              {canManage ? (
+              {canManage && viewOnly ? (
+                <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+                  {ROLE_LABELS.viewer}
+                  <button
+                    type="button"
+                    aria-label={`Remove access for ${nameOf(person)}`}
+                    title="Remove access"
+                    disabled={busy}
+                    onClick={() => void run(() => removePerson(projectId, person.id), "Access removed.")}
+                    className="rounded-lg p-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+                  >
+                    <X aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                </span>
+              ) : canManage ? (
                 <div className="w-40 shrink-0">
                   <SelectField
                     label={`Access for ${nameOf(person)}`}
@@ -370,7 +390,7 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
         )}
       </section>
 
-      {canManage && (
+      {canManage && !viewOnly && (
         <label className="flex items-start gap-2.5 text-sm text-foreground">
           <input
             type="checkbox"

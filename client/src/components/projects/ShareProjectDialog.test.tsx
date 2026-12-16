@@ -88,8 +88,35 @@ describe("ShareProjectDialog", () => {
     expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ email: "zed@other.com" }], "viewer");
   });
 
+  it("is view only for a private library: no choice of access, and people can still be removed", async () => {
+    vi.mocked(sharingApi.removePerson).mockResolvedValue(sharing({ people: [] }));
+    const box = renderBox();
+    await screen.findByLabelText("Add People");
+    expect(within(box).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(box).getAllByText("Can view")).toHaveLength(2);
+    expect(box).not.toHaveTextContent("Can edit");
+    expect(within(box).queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove access for Ben" }));
+    expect(sharingApi.removePerson).toHaveBeenCalledWith("p1", "u2");
+    await waitFor(() => expect(within(box).queryByText("Ben")).not.toBeInTheDocument());
+  });
+
+  it("goes back to view only when an editor was chosen before the library became private", async () => {
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "public" }));
+    vi.mocked(sharingApi.updateSharing).mockResolvedValue(sharing());
+    vi.mocked(sharingApi.addPeople).mockResolvedValue(sharing());
+    renderBox(OWN, "public");
+    await userEvent.selectOptions(await screen.findByLabelText("Access for new people"), "editor");
+    await userEvent.click(screen.getByRole("radio", { name: /^Only people with access/ }));
+    await waitFor(() => expect(screen.queryByLabelText("Access for new people")).not.toBeInTheDocument());
+    await userEvent.type(screen.getByLabelText("Add People"), "zed@other.com");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ email: "zed@other.com" }], "viewer");
+  });
+
   it("adds a colleague picked from the list as an editor", async () => {
-    vi.mocked(sharingApi.addPeople).mockResolvedValue(sharing({ people: [{ ...person("u3", "Cara"), role: "editor", addedBy: "Ada", addedAt: "2026-12-01T00:00:00.000Z" }] }));
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization" }));
+    vi.mocked(sharingApi.addPeople).mockResolvedValue(sharing({ visibility: "organization", people: [{ ...person("u3", "Cara"), role: "editor", addedBy: "Ada", addedAt: "2026-12-01T00:00:00.000Z" }] }));
     renderBox();
     await userEvent.click(await screen.findByLabelText("Add People"));
     const list = await screen.findByRole("list", { name: "Suggested people" });
@@ -128,8 +155,9 @@ describe("ShareProjectDialog", () => {
   });
 
   it("changes and removes access", async () => {
-    vi.mocked(sharingApi.changeRole).mockResolvedValue(sharing());
-    vi.mocked(sharingApi.removePerson).mockResolvedValue(sharing({ people: [] }));
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization" }));
+    vi.mocked(sharingApi.changeRole).mockResolvedValue(sharing({ visibility: "organization" }));
+    vi.mocked(sharingApi.removePerson).mockResolvedValue(sharing({ visibility: "organization", people: [] }));
     renderBox();
     await userEvent.selectOptions(await screen.findByLabelText("Access for Ben"), "editor");
     expect(sharingApi.changeRole).toHaveBeenCalledWith("p1", "u2", "editor");
@@ -159,7 +187,7 @@ describe("ShareProjectDialog", () => {
   });
 
   it("lets an editor add people but change nothing else", async () => {
-    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ access: EDITOR }));
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", access: EDITOR }));
     renderBox(EDITOR);
     expect(await screen.findByLabelText("Add People")).toBeInTheDocument();
     expect(screen.queryByLabelText("Access for Ben")).not.toBeInTheDocument();

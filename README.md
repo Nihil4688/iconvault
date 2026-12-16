@@ -96,7 +96,7 @@ Every route needs `Authorization: Bearer <session token>`. Errors are `{ "error"
 |---|---|---|
 | GET | `/api/projects` | List (query: `scope` all/mine/public/shared, `status`, `purpose`, `search`, `sort`, `page`, `limit`) with icon counts, sample icons and your access flags |
 | GET / PATCH | `/api/projects/:id/sharing` | Who has access (viewers get the owner's name and their own access only); change general access, `organizationRole` or `allowEditorSharing` (owner or admin) |
-| POST | `/api/projects/:id/sharing/people` | Add `people` (`userId` from your organization, or `email`) with a `role` (viewer/editor) |
+| POST | `/api/projects/:id/sharing/people` | Add `people` (`userId` from your organization, or `email`) with a `role` (viewer/editor). A private project takes viewers only |
 | PATCH / DELETE | `/api/projects/:id/sharing/people/:userId` | Change a role or remove someone (owner or admin) |
 | GET | `/api/members` | People to suggest when sharing: your organization and people you already share with, plus the owner of a full email address (query: `search`); browser sessions only |
 | PUT | `/api/auth/me/picture` | Save your own profile picture (a small JPEG or PNG as a data URL); browser sessions only |

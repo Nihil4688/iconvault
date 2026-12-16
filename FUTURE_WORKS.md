@@ -20,7 +20,7 @@ Both were found by reading the code on 2026-12-16. Neither has been reproduced i
 
 ## Features and ideas
 
-- [ ] **Decide with the manager: can editors share projects?** Currently yes (option B). To switch to owner only (option A), change `EDITORS_CAN_SHARE_BY_DEFAULT` in `server/src/lib/permissions.ts` to `false`.
+- [ ] **Decide with the manager: can editors share projects?** Currently yes (option B). To switch to owner only (option A), change `EDITORS_CAN_SHARE_BY_DEFAULT` in `server/src/lib/permissions.ts` to `false`. This no longer affects private libraries, which are view only.
 - [ ] **Confirm the parts the new design does not show** (listed in the 2026-12-16 redesign reply): import, icon search, status and sort, mobile layout, and where new libraries ask for description, prefix and colour.
 - [ ] **Server messages still say "project"**, for example "Project name … already exists". Change them together with the MCP tools and their tests.
 - [ ] **Invite people who have never signed in.** For now a person must sign in once before a project can be shared with them.
