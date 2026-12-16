@@ -242,9 +242,9 @@ export default function DashboardPage() {
         <aside aria-label="Workspace" className="hidden min-h-0 w-56 shrink-0 flex-col border-r border-border bg-background md:flex">
           <div className="flex shrink-0 items-center justify-between pb-2 pl-4 pr-2 pt-4">
             <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Workspace</h2>
-            <button type="button" aria-label="Create group" title="Create group" onClick={() => setGroupDialog({ mode: "create" })} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+            {/* <button type="button" aria-label="Create group" title="Create group" onClick={() => setGroupDialog({ mode: "create" })} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
               <Plus aria-hidden="true" className="h-4 w-4" />
-            </button>
+            </button> */}
           </div>
           <nav aria-label="Workspace projects" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-4">
             <button type="button" aria-current={groupFilter === null ? "page" : undefined} onClick={() => setFilter("group", "all", "all")} className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === null ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
