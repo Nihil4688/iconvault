@@ -778,6 +778,24 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.deepEqual(r.body.icons.map((i: any) => i.name).sort(), ["Zebra mine", "Zebra private", "Zebra public"]);
     });
 
+    it("searches font codepoints and prefixed sprite icon IDs in project and dashboard search", async () => {
+      const font = await newProject("Unicode search", { purpose: "font" });
+      const fontIcon = await mk(font.id, "Unicode mark");
+      await h.call(owner.token, "PATCH", `/api/icons/${fontIcon.id}`, { codepoint: "E077" });
+      const sprite = await newProject("Sprite id search");
+      const spriteIcon = await mk(sprite.id, "Solar Panel");
+      const spriteId = `${sprite.prefix}-${spriteIcon.slug}`;
+
+      const inProject = await list(owner.token, font.id, "?search=U%2BE077");
+      assert.deepEqual(inProject.body.icons.map((icon: any) => icon.id), [fontIcon.id]);
+      const globalUnicode = await search(owner.token, "U+E077");
+      assert.deepEqual(globalUnicode.body.icons.map((icon: any) => icon.id), [fontIcon.id]);
+      const inSpriteProject = await list(owner.token, sprite.id, `?search=${encodeURIComponent(spriteId)}`);
+      assert.deepEqual(inSpriteProject.body.icons.map((icon: any) => icon.id), [spriteIcon.id]);
+      const globalId = await search(owner.token, spriteId);
+      assert.deepEqual(globalId.body.icons.map((icon: any) => icon.id), [spriteIcon.id]);
+    });
+
     it("escapes the search text and validates the query", async () => {
       assert.equal((await search(other.token, "z.bra")).body.total, 0);
       assert.equal((await h.call(other.token, "GET", "/api/icons/search")).status, 400);

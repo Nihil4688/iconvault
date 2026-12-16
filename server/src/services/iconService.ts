@@ -2,6 +2,7 @@
 import mongoose, { type HydratedDocument, type QueryFilter, type Types } from "mongoose";
 import { MongoBulkWriteError } from "mongodb";
 import { ConflictError, NotFoundError } from "../lib/errors.js";
+import { codepointSearchTerm } from "../lib/codepoint.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
 import { nameFromFileName, slugify } from "../lib/slug.js";
 import type { UpdateIconInput } from "../lib/validation.js";
@@ -664,6 +665,7 @@ export async function copyIcons(
 export type ListIconsOptions = {
   folder: "all" | "root" | Id;
   includeSubfolders: boolean;
+  prefix?: string | undefined;
   search?: string | undefined;
   tag?: string | undefined;
   trash: boolean;
@@ -697,7 +699,13 @@ export async function listIcons(projectId: Id, options: ListIconsOptions) {
   }
   if (options.search) {
     const pattern = new RegExp(escapeRegExp(options.search), "i");
-    filter.$or = [{ name: pattern }, { slug: pattern }, { tags: pattern }];
+    const codepointPattern = new RegExp(escapeRegExp(codepointSearchTerm(options.search)), "i");
+    const prefix = options.prefix?.trim();
+    const idSearch = prefix && options.search.toLowerCase().startsWith(`${prefix.toLowerCase()}-`)
+      ? options.search.slice(prefix.length + 1)
+      : options.search;
+    const idPattern = new RegExp(escapeRegExp(idSearch), "i");
+    filter.$or = [{ name: pattern }, { slug: idPattern }, { tags: pattern }, { codepoint: codepointPattern }];
   }
   if (options.tag) filter.tags = options.tag.toLowerCase();
 
@@ -721,10 +729,23 @@ export async function searchIcons(actor: SignedInActor, q: string, page: number,
   const projects = await Project.find(visible).select({ name: 1, prefix: 1, color: 1, visibility: 1, purpose: 1 }).lean();
   const byId = new Map(projects.map((p) => [String(p._id), p]));
   const pattern = new RegExp(escapeRegExp(q), "i");
+  const codepointPattern = new RegExp(escapeRegExp(codepointSearchTerm(q)), "i");
+  const fontProjectIds = projects.filter((project) => project.purpose === "font").map((project) => project._id);
+  const searchFields: QueryFilter<IconDoc>[] = [{ name: pattern }, { slug: pattern }, { tags: pattern }];
+  if (fontProjectIds.length > 0) {
+    searchFields.push({ projectId: { $in: fontProjectIds }, codepoint: codepointPattern });
+  }
+  for (const project of projects) {
+    if (project.purpose !== "sprite") continue;
+    const prefix = project.prefix?.trim();
+    if (!prefix || !q.toLowerCase().startsWith(`${prefix.toLowerCase()}-`)) continue;
+    const idSearch = q.slice(prefix.length + 1);
+    if (idSearch) searchFields.push({ projectId: project._id, slug: new RegExp(escapeRegExp(idSearch), "i") });
+  }
   const filter: QueryFilter<IconDoc> = {
     projectId: { $in: projects.map((p) => p._id) },
     deletedAt: null,
-    $or: [{ name: pattern }, { slug: pattern }, { tags: pattern }],
+    $or: searchFields,
   };
   const [icons, total] = await Promise.all([
     Icon.find(filter).sort({ name: 1, _id: 1 }).collation({ locale: "en", strength: 2 }).skip((page - 1) * limit).limit(limit).lean(),

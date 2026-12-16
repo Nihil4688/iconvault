@@ -105,6 +105,7 @@ router.get("/projects/:projectId/icons", async (req, res) => {
     await listIcons(project._id, {
       folder,
       includeSubfolders: q.includeSubfolders,
+      prefix: project.purpose === "sprite" ? project.prefix : undefined,
       search: q.search,
       tag: q.tag,
       trash: q.trash,

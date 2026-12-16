@@ -203,6 +203,7 @@ export default function IconsTab() {
       <div className="shrink-0 border-b border-border px-4 py-3 sm:px-6">
       <IconToolbar
         search={searchText}
+        searchPlaceholder={project.purpose === "font" ? "Search by Name, Tag or Unicode" : "Search by Name, Tag or ID"}
         onSearch={setSearchText}
         sort={sort}
         onSort={setSort}

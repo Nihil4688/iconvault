@@ -429,6 +429,14 @@ describe("empty states", () => {
     expect(await screen.findByText("No icons match “zzz”.")).toBeInTheDocument();
     expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, search: "zzz" });
   });
+
+  it("shows a project-specific search hint", async () => {
+    const { rerender } = setup();
+    expect(await screen.findByPlaceholderText("Search by Name, Tag or ID")).toBeInTheDocument();
+
+    rerender({ project: makeDetail({ id: "p1", purpose: "font" }) });
+    expect(await screen.findByPlaceholderText("Search by Name, Tag or Unicode")).toBeInTheDocument();
+  });
 });
 
 describe("search, sort and view", () => {
