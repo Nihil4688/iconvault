@@ -18,7 +18,7 @@ type BulkTransferDialogProps = {
 
 export default function BulkTransferDialog({ open, onClose, ...rest }: BulkTransferDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Transfer Projects" description="Move the chosen projects to another user." size="md">
+    <Dialog open={open} onClose={onClose} title="Transfer Libraries" description="Move the chosen libraries to another user." size="md">
       <Form onClose={onClose} {...rest} />
     </Dialog>
   );
@@ -44,7 +44,7 @@ function Form({ projects, onClose, onDone }: Omit<BulkTransferDialogProps, "open
       onDone(result, candidates.find((user) => user.id === target)?.displayName ?? "the new owner");
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not transfer the projects.");
+      setError(err instanceof Error ? err.message : "Could not transfer the libraries.");
     } finally {
       setBusy(false);
     }
@@ -53,7 +53,7 @@ function Form({ projects, onClose, onDone }: Omit<BulkTransferDialogProps, "open
   return (
     <form onSubmit={submit} className="space-y-4">
       <p className="text-sm">
-        <span className="font-medium">{pluralize(projects.length, "project")}</span> will move: {projects.slice(0, 4).map((project) => project.name).join(", ")}
+        <span className="font-medium">{pluralize(projects.length, "library", "libraries")}</span> will move: {projects.slice(0, 4).map((project) => project.name).join(", ")}
         {projects.length > 4 ? ` and ${projects.length - 4} more` : ""}.
       </p>
       <SelectField label="New Owner" value={target} onChange={(event) => setTarget(event.target.value)} hint={users.loading && !users.data ? "Loading users…" : undefined}>

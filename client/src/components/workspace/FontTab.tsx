@@ -188,7 +188,7 @@ export default function FontTab() {
   }
 
   function requestDownload() {
-    if (canEdit && project.visibility === "private" && scopeKind === "selected") {
+    if (canEdit && project.visibility !== "public" && scopeKind === "selected") {
       setSaveVersionPromptOpen(true);
       return;
     }
@@ -297,7 +297,7 @@ export default function FontTab() {
         {!canEdit && (
           <p className="text-xs text-muted-foreground">
             You can build and download this font. The characters are not saved
-            on the project because you cannot change it.
+            on the library because you cannot change it.
           </p>
         )}
 
@@ -316,7 +316,7 @@ export default function FontTab() {
                     onChange={() => setScopeKind("all")}
                     className="h-4 w-4 accent-primary"
                   />
-                  {`Whole project (${pluralize(project.iconCount, "icon")})`}
+                  {`Whole library (${pluralize(project.iconCount, "icon")})`}
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -329,7 +329,7 @@ export default function FontTab() {
                   Selected Folder
                 </label>
                 {scopeKind === "folder" && (
-                  <FolderDropdownSelect id="font-scope-folder" rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"} rootValue="root" showRootOption={folderList.uncategorizedCount > 0} showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
+                  <FolderDropdownSelect id="font-scope-folder" rootLabel={project.uncategorizedName || "Uncategorized (Library Root)"} rootValue="root" showRootOption={folderList.uncategorizedCount > 0} showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
                 )}
                 <label className="flex cursor-pointer items-center gap-2">
                   <input

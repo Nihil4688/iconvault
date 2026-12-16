@@ -1,8 +1,8 @@
 // Builders for the server's response shapes, so tests only spell out what matters to them.
 import type { FolderWithCount, IconItem, ProjectAccess, ProjectDetail, ProjectSummary } from "../api/types";
 
-export const OWN: ProjectAccess = { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canManage: true };
-export const READ_ONLY: ProjectAccess = { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canManage: false };
+export const OWN: ProjectAccess = { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canShare: true, canManage: true };
+export const READ_ONLY: ProjectAccess = { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canShare: false, canManage: false };
 
 export const SVG_A = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>';
 
@@ -20,6 +20,8 @@ export function makeProject(over: Partial<ProjectSummary> = {}): ProjectSummary 
     color: "#2563eb",
     purpose: "sprite",
     visibility: "private",
+    sharedWithMe: false,
+    sharedCount: 0,
     createdVia: "manual",
     isArchived: false,
     uncategorizedName: "",

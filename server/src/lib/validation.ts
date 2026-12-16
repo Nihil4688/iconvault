@@ -21,6 +21,9 @@ const nullableId = objectId.nullable();
 
 export const PURPOSES = ["sprite", "font"] as const;
 export const VISIBILITIES = ["public", "private"] as const;
+// General access choices; a new project starts public or private.
+export const GENERAL_ACCESS = ["public", "organization", "private"] as const;
+export const SHARE_ROLES = ["viewer", "editor"] as const;
 export const DUPLICATE_STRATEGIES = ["rename", "replace", "skip"] as const;
 
 export const createProjectSchema = z
@@ -32,6 +35,8 @@ export const createProjectSchema = z
     purpose: z.enum(PURPOSES).default("sprite"),
     visibility: z.enum(VISIBILITIES).default("private"),
     groupId: nullableId.optional(),
+    // true starts the project as a draft.
+    isArchived: z.boolean().optional(),
   })
   .strict();
 
@@ -45,7 +50,7 @@ export const updateProjectSchema = z
     description,
     prefix,
     color,
-    visibility: z.enum(VISIBILITIES),
+    visibility: z.enum(GENERAL_ACCESS),
     isArchived: z.boolean(),
     groupId: nullableId,
     // The sidebar's name for icons in no folder; empty goes back to "Uncategorized".
@@ -54,6 +59,31 @@ export const updateProjectSchema = z
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, "provide at least one field to change");
+
+const shareRole = z.enum(SHARE_ROLES);
+// People are chosen from the member list (userId) or typed in full (email).
+export const addPeopleSchema = z
+  .object({
+    people: z.array(z.union([z.object({ userId: objectId }).strict(), z.object({ email: z.string().trim().toLowerCase().email("must be a full email address").max(320) }).strict()])).min(1).max(50),
+    role: shareRole.default("viewer"),
+  })
+  .strict();
+export const updateShareSchema = z.object({ role: shareRole }).strict();
+export const updateSharingSchema = z
+  .object({ visibility: z.enum(GENERAL_ACCESS), organizationRole: shareRole, allowEditorSharing: z.boolean() })
+  .partial()
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, "provide at least one field to change");
+// A small JPEG or PNG as a data URL. The first bytes are checked too, so nothing else can be stored under an image's name.
+export const pictureSchema = z
+  .object({
+    picture: z
+      .string()
+      .max(40_000, "must be a small image (30 KB at most)")
+      .regex(/^data:image\/(?:jpeg;base64,\/9j\/|png;base64,iVBORw0KGgo)[A-Za-z0-9+/]+={0,2}$/, "must be a JPEG or PNG image"),
+  })
+  .strict();
+export const listMembersQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
 
 export const createFolderSchema = z
   .object({
@@ -98,7 +128,7 @@ export type UpdateIconInput = z.infer<typeof updateIconSchema>;
 
 // Query string of the project list. Values arrive as strings, so numbers are coerced.
 export const listProjectsQuerySchema = z.object({
-  scope: z.enum(["all", "mine", "public"]).default("all"),
+  scope: z.enum(["all", "mine", "public", "shared"]).default("all"),
   status: z.enum(["active", "archived", "all"]).default("active"),
   purpose: z.enum(["all", ...PURPOSES]).default("all"),
   // Only the projects of this owner (the admin screens use it to show one user's projects).

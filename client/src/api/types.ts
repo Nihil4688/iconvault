@@ -1,7 +1,9 @@
 // Shapes returned by the server for projects, folders and icons. Dates arrive as ISO strings.
 
 export type ProjectPurpose = "sprite" | "font";
-export type ProjectVisibility = "public" | "private";
+// private: only the people it is shared with. organization: also everyone in the owner's organization. public: anyone signed in can view it.
+export type ProjectVisibility = "public" | "organization" | "private";
+export type ShareRole = "viewer" | "editor";
 export type ProjectCreationSource = "manual" | "mcp";
 export type DuplicateStrategy = "rename" | "replace" | "skip";
 
@@ -11,8 +13,31 @@ export type ProjectAccess = {
   canCopyFrom: boolean;
   canEdit: boolean;
   canAddIcons: boolean;
+  // Add people and see who has access. Changing or removing people needs canManage.
+  canShare: boolean;
   canManage: boolean;
 };
+
+// `email` is empty where the reader may not see it.
+export type Person = { id: string; displayName: string; email: string; picture: string | null };
+export type Organization = { id: string; name: string };
+// `match`: the account behind a full email address used as the search, when `members` does not hold it.
+export type MemberList = { organization: Organization | null; members: Person[]; match: Person | null };
+export type PersonRef = { userId: string } | { email: string };
+
+export type ProjectSharing = {
+  visibility: ProjectVisibility;
+  isArchived: boolean;
+  organizationRole: ShareRole;
+  // The owner's organization; null when the owner has none.
+  organization: Organization | null;
+  allowEditorSharing: boolean;
+  owner: Person | null;
+  people: Array<Person & { role: ShareRole; addedBy: string | null; addedAt: string }>;
+  access: ProjectAccess;
+};
+
+export type UpdateSharingInput = { visibility?: ProjectVisibility; organizationRole?: ShareRole; allowEditorSharing?: boolean };
 
 export type SampleIcon = { id: string; name: string; svg: string };
 
@@ -28,6 +53,10 @@ export type ProjectSummary = {
   color: string;
   purpose: ProjectPurpose;
   visibility: ProjectVisibility;
+  // True when the signed-in user was added to the project by name.
+  sharedWithMe: boolean;
+  // How many people were added by name; null for readers who may not see who has access.
+  sharedCount: number | null;
   createdVia: ProjectCreationSource;
   isArchived: boolean;
   // The sidebar's name for icons in no folder; empty means "Uncategorized".
@@ -45,7 +74,7 @@ export type ProjectDetail = ProjectSummary & { folderCount: number; trashCount: 
 export type ProjectList = { projects: ProjectSummary[]; total: number; page: number; limit: number };
 
 export type ListProjectsParams = {
-  scope?: "all" | "mine" | "public";
+  scope?: "all" | "mine" | "public" | "shared";
   status?: "active" | "archived" | "all";
   purpose?: "all" | ProjectPurpose;
   // Only this owner's projects (admin screens).
@@ -64,10 +93,11 @@ export type CreateProjectInput = {
   purpose?: ProjectPurpose;
   visibility?: ProjectVisibility;
   groupId?: string | null;
+  isArchived?: boolean;
 };
 
 // Purpose cannot change after creation.
-export type UpdateProjectInput = Partial<Omit<CreateProjectInput, "purpose">> & { isArchived?: boolean; uncategorizedName?: string };
+export type UpdateProjectInput = Partial<Omit<CreateProjectInput, "purpose">> & { uncategorizedName?: string };
 
 export type FolderItem = {
   id: string;

@@ -103,7 +103,7 @@ export default function SpriteTab() {
   }
 
   function requestDownloadBundle() {
-    if (canEdit && project.visibility === "private" && scopeKind === "selected") {
+    if (canEdit && project.visibility !== "public" && scopeKind === "selected") {
       setSaveVersionPromptOpen(true);
       return;
     }
@@ -135,7 +135,7 @@ export default function SpriteTab() {
             iconCount: built.ids.length,
             scope: scopeKind,
             fingerprint,
-            ...(scopeKind === "selected" && project.visibility === "private" ? { saveAsVersion: true } : {}),
+            ...(scopeKind === "selected" && project.visibility !== "public" ? { saveAsVersion: true } : {}),
           });
           setHistoryVersion((value) => value + 1);
         } catch {
@@ -176,7 +176,7 @@ export default function SpriteTab() {
             <div className="mt-3 space-y-2 text-sm">
               <label className="flex cursor-pointer items-center gap-2">
                 <input type="radio" name="sprite-scope" checked={scopeKind === "all"} onChange={() => setScopeKind("all")} className="h-4 w-4 accent-primary" />
-                {`Whole project (${pluralize(project.iconCount, "icon")})`}
+                {`Whole library (${pluralize(project.iconCount, "icon")})`}
               </label>
               <label className="flex cursor-pointer items-center gap-2">
                 <input type="radio" name="sprite-scope" checked={scopeKind === "folder"} onChange={() => setScopeKind("folder")} className="h-4 w-4 accent-primary" />
@@ -185,7 +185,7 @@ export default function SpriteTab() {
               {scopeKind === "folder" && (
                 <FolderDropdownSelect
                   id="sprite-scope-folder"
-                  rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"}
+                  rootLabel={project.uncategorizedName || "Uncategorized (Library Root)"}
                   rootValue="root"
                   showRootOption={folderList.uncategorizedCount > 0}
                   showCounts
@@ -250,7 +250,7 @@ export default function SpriteTab() {
           <h2 id="sprite-options" className={columnHeading}>
             3. Processing Options
           </h2>
-          <TextField label="Symbol ID Pattern" value={idPattern} maxLength={60} autoComplete="off" spellCheck={false} error={patternProblem ?? undefined} hint="{prefix} is the project prefix, {name} the icon name." onChange={(event) => setIdPattern(event.target.value)} />
+          <TextField label="Symbol ID Pattern" value={idPattern} maxLength={60} autoComplete="off" spellCheck={false} error={patternProblem ?? undefined} hint="{prefix} is the library prefix, {name} the icon name." onChange={(event) => setIdPattern(event.target.value)} />
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={stripColors} onChange={(event) => setStripColors(event.target.checked)} className="h-4 w-4 accent-primary" />
             Convert Colours to currentColor (Monochrome)
@@ -296,7 +296,7 @@ export default function SpriteTab() {
       ) : built.ids.length === 0 ? (
         <div className="mt-4 rounded-2xl border border-dashed border-border p-10 text-center">
           <p className="text-base font-semibold">There Is Nothing to Compile Yet.</p>
-          <p className="mt-1 text-sm text-muted-foreground">{project.access.canAddIcons ? "Add icons, or import an existing sprite from the Icons screen's Upload icons menu, and the sprite is built here." : "This project has no icons in that selection."}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{project.access.canAddIcons ? "Add icons, or import an existing sprite from the Icons screen's Upload icons menu, and the sprite is built here." : "This library has no icons in that selection."}</p>
         </div>
       ) : (
         <div className="mt-4 space-y-4">

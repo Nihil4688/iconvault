@@ -262,7 +262,7 @@ describe("showing icons", () => {
     expect(grid?.parentElement).toHaveClass("pt-1", "pl-1");
   });
 
-  it("asks for the newest first, 200 at a time, for the whole project", async () => {
+  it("asks for the newest first, 200 at a time, for the whole library", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
     expect(listIcons).toHaveBeenCalledWith("p1", { sort: "newest", limit: 200 });
@@ -334,14 +334,14 @@ describe("empty states", () => {
   it("invites adding the first icons", async () => {
     setup();
     expect(await screen.findByText("No icons yet.")).toBeInTheDocument();
-    const instructions = screen.getByText("Click Upload Icons to get started. Upload SVGs, sprite files, icon fonts, or ZIP packages, paste icon code, or import icons from another project.");
+    const instructions = screen.getByText("Click Upload Icons to get started. Upload SVGs, sprite files, icon fonts, or ZIP packages, paste icon code, or import icons from another library.");
     expect(instructions).toHaveClass("max-w-2xl");
     expect(instructions.querySelector("br")).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: "Upload icons" })[1] as HTMLElement);
     expect(screen.getByRole("dialog", { name: "Add icons" })).toBeInTheDocument();
   });
 
-  it("disables browsing controls when the project has no icons but keeps upload available", async () => {
+  it("disables browsing controls when the library has no icons but keeps upload available", async () => {
     setup({ project: makeDetail({ id: "p1", iconCount: 0 }) });
     await screen.findByText("No icons yet.");
 
@@ -463,7 +463,7 @@ describe("search, sort and view", () => {
     expect(within(table).queryByText("internal-record-id")).not.toBeInTheDocument();
   });
 
-  it("shows a codepoint column instead of ID in a font project", async () => {
+  it("shows a codepoint column instead of ID in a font library", async () => {
     window.localStorage.setItem("project:p1:iconView", "list");
     listIcons.mockResolvedValue(reply([makeIcon({ id: "font-icon", name: "Glyph", codepoint: "E123" })]));
     setup({ project: makeDetail({ id: "p1", purpose: "font" }) });
@@ -824,11 +824,11 @@ describe("bulk actions", () => {
   });
 
   it("keeps the dialog open and shows the reason when a move fails", async () => {
-    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("That folder does not exist in this project.", 400));
+    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("That folder does not exist in this library.", 400));
     await selectTwo();
     await userEvent.click(screen.getByRole("button", { name: "Move" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move" }));
-    expect(await within(screen.getByRole("dialog")).findByText("That folder does not exist in this project.")).toBeInTheDocument();
+    expect(await within(screen.getByRole("dialog")).findByText("That folder does not exist in this library.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Selected icons" })).toBeInTheDocument();
   });
 });
@@ -845,7 +845,7 @@ describe("building a sprite or a font from the selection", () => {
     vi.mocked(fontsApi.buildFont).mockResolvedValue(builtFont());
   });
 
-  it("a sprite project goes straight to the Sprite page with the selected icons, and shows no popup on the way", async () => {
+  it("a sprite library goes straight to the Sprite page with the selected icons, and shows no popup on the way", async () => {
     withIcons();
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -859,7 +859,7 @@ describe("building a sprite or a font from the selection", () => {
     expect(fontsApi.buildFont).not.toHaveBeenCalled();
   });
 
-  it("a font project builds the font from the selection with the usual settings, then opens the Font page with the result waiting", async () => {
+  it("a font library builds the font from the selection with the usual settings, then opens the Font page with the result waiting", async () => {
     withIcons();
     setup(fontProject());
     await screen.findByRole("button", { name: "Open Alpha" });

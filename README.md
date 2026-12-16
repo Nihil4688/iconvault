@@ -94,8 +94,13 @@ Every route needs `Authorization: Bearer <session token>`. Errors are `{ "error"
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/projects` | List (query: `scope` all/mine/public, `status`, `purpose`, `search`, `sort`, `page`, `limit`) with icon counts, sample icons and your access flags |
-| GET / POST | `/api/projects/groups` | List your groups and groups containing active public projects (with visible project counts); create a group (`name`) |
+| GET | `/api/projects` | List (query: `scope` all/mine/public/shared, `status`, `purpose`, `search`, `sort`, `page`, `limit`) with icon counts, sample icons and your access flags |
+| GET / PATCH | `/api/projects/:id/sharing` | Who has access (viewers get the owner's name and their own access only); change general access, `organizationRole` or `allowEditorSharing` (owner or admin) |
+| POST | `/api/projects/:id/sharing/people` | Add `people` (`userId` from your organization, or `email`) with a `role` (viewer/editor) |
+| PATCH / DELETE | `/api/projects/:id/sharing/people/:userId` | Change a role or remove someone (owner or admin) |
+| GET | `/api/members` | People to suggest when sharing: your organization and people you already share with, plus the owner of a full email address (query: `search`); browser sessions only |
+| PUT | `/api/auth/me/picture` | Save your own profile picture (a small JPEG or PNG as a data URL); browser sessions only |
+| GET / POST | `/api/projects/groups` | List your groups and groups containing projects you can see (with visible project counts); create a group (`name`) |
 | PATCH / DELETE | `/api/projects/groups/:groupId` | Rename or delete a group (creator only); deletion leaves its projects ungrouped |
 | POST | `/api/projects` | Create (`name`, `description`, `prefix`, `color`, `purpose` sprite/font, `visibility`, optional owned `groupId`) |
 | GET / PATCH / DELETE | `/api/projects/:projectId` | Detail with folder and trash counts; update (including `groupId`, or `null` for ungrouped); delete with everything in it (owner or admin) |
@@ -160,9 +165,10 @@ Limits: 1 MB per SVG, 200 files and 25 MB per file per upload request, 500 SVGs 
 
 ## Data model
 
-- `users`: one per (provider, providerId).
-- `projects`: owner, optional personal `groupId`, name, description, prefix, colour, `purpose` (`sprite` or `font`, fixed at creation), `visibility` (`public` or `private`), `isArchived`, `uncategorizedName` (legacy custom label for icons in no folder; empty means Uncategorized). Renaming the Uncategorized group from the sidebar moves its current icons into a real folder and resets this label for future root uploads.
-- `projectGroups`: group name and owner. Groups containing active public projects are visible to signed-in users; other users see only those public projects and cannot assign projects or manage the group. Transferring a project to another owner clears its group.
+- `users`: one per (provider, providerId), with the organization from the last sign-in.
+- `organizations`: one per Microsoft tenant or Google Workspace domain, created at the first sign-in from it.
+- `projects`: owner, optional personal `groupId`, name, description, prefix, colour, `purpose` (`sprite` or `font`, fixed at creation), `visibility` (`public`, `organization` or `private`), `shares` (people with `viewer` or `editor` access), `isArchived`, `uncategorizedName` (legacy custom label for icons in no folder; empty means Uncategorized). Renaming the Uncategorized group from the sidebar moves its current icons into a real folder and resets this label for future root uploads.
+- `projectGroups`: group name and owner. A group is visible to anyone who can see a project in it; they see only those projects and cannot assign projects or manage the group. Transferring a project to another owner clears its group.
 - `folders`: nested through `parentId` (null = project root), ordered by `orderIndex`.
 - `icons`: one SVG per document (markup stored in the database), `slug` unique per project among active icons, `codepoint` unique per project among active icons that have one, soft delete through `deletedAt`.
 - `icon_versions`: earlier states of an icon, each with its own markup.

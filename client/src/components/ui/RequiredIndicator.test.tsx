@@ -12,9 +12,9 @@ describe("RequiredIndicator", () => {
   });
 
   it("appears beside labels for required fields", () => {
-    const { container } = render(<TextField label="Project name" required />);
+    const { container } = render(<TextField label="Library name" required />);
 
-    expect(container.querySelector("label")).toHaveTextContent("Project name");
+    expect(container.querySelector("label")).toHaveTextContent("Library name");
     expect(container.querySelector(".text-red-600")).toHaveTextContent("*");
     expect(screen.getByRole("textbox")).toBeRequired();
   });

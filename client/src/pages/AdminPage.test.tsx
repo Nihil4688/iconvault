@@ -119,24 +119,24 @@ describe("deleting a user", () => {
   it("deletes a user who owns nothing after one confirmation", async () => {
     vi.mocked(adminApi.deleteUser).mockResolvedValue({ deletedProjects: 0, deletedIcons: 0, transferredProjects: 0, revokedTokens: 0 });
     const dialog = await open("Bob");
-    expect(within(dialog).getByText("They own no projects.")).toBeInTheDocument();
+    expect(within(dialog).getByText("They own no libraries.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete user" }));
     expect(adminApi.deleteUser).toHaveBeenCalledWith("u3", {});
     expect(await screen.findByText("Deleted Bob.")).toBeInTheDocument();
   });
 
-  it("asks what happens to their projects, and hands them over when chosen", async () => {
+  it("asks what happens to their libraries, and hands them over when chosen", async () => {
     vi.mocked(adminApi.deleteUser).mockResolvedValue({ deletedProjects: 0, deletedIcons: 0, transferredProjects: 2, revokedTokens: 1 });
     const dialog = await open("Ada");
-    expect(within(dialog).getByText(/They own 2 projects with 14 icons/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move projects and delete user" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Choose who receives the projects.");
+    expect(within(dialog).getByText(/They own 2 libraries with 14 icons/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move libraries and delete user" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Choose who receives the libraries.");
     expect(adminApi.deleteUser).not.toHaveBeenCalled();
     const choices = await within(dialog).findByRole("option", { name: /Bob/ });
     await userEvent.selectOptions(within(dialog).getByLabelText("New owner"), choices);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move projects and delete user" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move libraries and delete user" }));
     expect(adminApi.deleteUser).toHaveBeenCalledWith("u2", { transferTo: "u3" });
-    expect(await screen.findByText("Deleted Ada. 2 projects moved.")).toBeInTheDocument();
+    expect(await screen.findByText("Deleted Ada. 2 libraries moved.")).toBeInTheDocument();
   });
 
   it("does not offer the user being deleted as the new owner", async () => {
@@ -145,14 +145,14 @@ describe("deleting a user", () => {
     expect(within(dialog).queryByRole("option", { name: /Ada/ })).not.toBeInTheDocument();
   });
 
-  it("can delete their projects with them", async () => {
+  it("can delete their libraries with them", async () => {
     vi.mocked(adminApi.deleteUser).mockResolvedValue({ deletedProjects: 2, deletedIcons: 14, transferredProjects: 0, revokedTokens: 1 });
     const dialog = await open("Ada");
     await userEvent.click(within(dialog).getByRole("radio", { name: /Delete them with everything/ }));
     expect(within(dialog).queryByLabelText("New owner")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete user" }));
     expect(adminApi.deleteUser).toHaveBeenCalledWith("u2", {});
-    expect(await screen.findByText("Deleted Ada. 2 projects deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("Deleted Ada. 2 libraries deleted.")).toBeInTheDocument();
   });
 
   it("keeps the dialog open with the reason when the server refuses", async () => {
@@ -169,7 +169,7 @@ describe("deleting a user", () => {
   });
 });
 
-describe("moving a project", () => {
+describe("moving a library", () => {
   const project = makeDetail({ id: "p1", name: "Feather", owner: { id: "u2", displayName: "Ada" } });
   const setup = (over: { onClose?: () => void; onTransferred?: (p: unknown) => void } = {}) => {
     const props = { onClose: vi.fn(), onTransferred: vi.fn(), ...over };
@@ -194,18 +194,18 @@ describe("moving a project", () => {
   });
 
   it("needs a choice, and shows a server refusal", async () => {
-    vi.mocked(adminApi.transferProject).mockRejectedValue(new ApiError("That user already owns this project.", 409));
+    vi.mocked(adminApi.transferProject).mockRejectedValue(new ApiError("That user already owns this library.", 409));
     setup();
     await screen.findByRole("option", { name: /Bob/ });
     await userEvent.click(screen.getByRole("button", { name: "Transfer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose the new owner.");
     await userEvent.selectOptions(screen.getByLabelText("New owner"), screen.getByRole("option", { name: /Bob/ }));
     await userEvent.click(screen.getByRole("button", { name: "Transfer" }));
-    expect(await screen.findByText("That user already owns this project.")).toBeInTheDocument();
+    expect(await screen.findByText("That user already owns this library.")).toBeInTheDocument();
   });
 });
 
-describe("totals and the link to a user's projects", () => {
+describe("totals and the link to a user's libraries", () => {
   it("has a small breadcrumb back to the dashboard, above a Manage users title", async () => {
     renderPage();
     await screen.findByText("ada@example.com");
@@ -219,7 +219,7 @@ describe("totals and the link to a user's projects", () => {
     expect(await within(totals).findByText("Google sign-ins")).toBeInTheDocument();
     expect([...totals.querySelectorAll("p.text-xs")].map((p) => p.textContent)).toEqual(["Users", "Admins", "Members", "Google sign-ins", "Microsoft sign-ins"]);
     expect([...totals.querySelectorAll("p.text-xl")].map((p) => p.textContent)).toEqual(["5", "1", "4", "3", "1"]);
-    expect(screen.queryByRole("region", { name: "Project totals" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Library totals" })).not.toBeInTheDocument();
   });
 
   it("filters users by sign-in provider, with counts on the pills", async () => {
@@ -235,10 +235,10 @@ describe("totals and the link to a user's projects", () => {
     await waitFor(() => expect(listUsers).toHaveBeenLastCalledWith({ page: 1, limit: 25 }));
   });
 
-  it("links a user who owns projects to their projects, and no link for one who owns none", async () => {
+  it("links a user who owns libraries to their libraries, and no link for one who owns none", async () => {
     renderPage();
     await screen.findByText("ada@example.com");
-    expect(screen.getByRole("link", { name: "Projects of Ada" })).toHaveAttribute("href", expect.stringMatching(/^\/admin\/projects\?owner=u\d+$/));
-    expect(screen.queryByRole("link", { name: "Projects of Bob" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Libraries of Ada" })).toHaveAttribute("href", expect.stringMatching(/^\/admin\/projects\?owner=u\d+$/));
+    expect(screen.queryByRole("link", { name: "Libraries of Bob" })).not.toBeInTheDocument();
   });
 });

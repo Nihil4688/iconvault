@@ -60,7 +60,7 @@ export default function Dialog({ open, onClose, title, description, size = "md",
         if (dismissOnBackdrop && event.target === event.currentTarget) onClose();
       }}
       className={cn(
-        "overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/50 backdrop:backdrop-blur-sm",
+        "overflow-hidden border border-border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60",
         placement === "drawer"
           ? "m-0 ml-auto h-dvh max-h-none w-full max-w-md"
           : cn("m-auto w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] rounded-2xl sm:w-[calc(100vw-2rem)] sm:max-h-[calc(100dvh-2rem)]", SIZES[size]),
@@ -75,9 +75,9 @@ export default function Dialog({ open, onClose, title, description, size = "md",
           )}
         >
           <DialogFooterContext.Provider value={{ layout, content }}>
-            <header data-slot="dialog-header" className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
+            <header data-slot="dialog-header" className="flex shrink-0 items-start justify-between gap-3 px-6 pb-4 pt-6">
               <div className="min-w-0">
-                <h2 id={titleId} className="text-lg font-semibold">
+                <h2 id={titleId} className="text-lg font-semibold tracking-[-0.01em]">
                   {title}
                 </h2>
                 {description && (
@@ -94,8 +94,8 @@ export default function Dialog({ open, onClose, title, description, size = "md",
               ref={setContent}
               data-slot="dialog-content"
               className={cn(
-                "min-h-0 flex-1 px-5 py-4",
-                contentLayout === "fit" ? "flex flex-col overflow-hidden px-0 pb-0" : "overflow-y-auto scrollbar-thin scrollbar-gutter-both",
+                "min-h-0 flex-1 px-6 pb-5 pt-1",
+                contentLayout === "fit" ? "flex flex-col overflow-hidden px-0 pb-0" : "overflow-y-auto scrollbar-thin",
               )}
             >
               {children}

@@ -3,7 +3,8 @@ import mongoose, { type HydratedDocument, type Types } from "mongoose";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { isFontCodepoint } from "../lib/codepoint.js";
-import { describeAccess, type AccessFlags } from "../lib/permissions.js";
+import { canView, describeAccess, type AccessFlags } from "../lib/permissions.js";
+import { visibleProjectsFilter } from "../lib/projectVisibility.js";
 import type { CreateProjectInput, ListProjectsQuery, UpdateProjectInput } from "../lib/validation.js";
 import ActivityLog from "../models/ActivityLog.js";
 import Folder from "../models/Folder.js";
@@ -19,7 +20,7 @@ import { deleteSpriteBuilds } from "./spriteHistory.js";
 type Id = Types.ObjectId;
 type ProjectLike = Pick<
   HydratedDocument<ProjectDoc>,
-  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
+  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "organizationId" | "organizationRole" | "shares" | "allowEditorSharing" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
 >;
 
 export type SampleIcon = { id: string; name: string; svg: string };
@@ -32,7 +33,11 @@ export type ProjectSummary = {
   prefix: string;
   color: string;
   purpose: "sprite" | "font";
-  visibility: "public" | "private";
+  visibility: "public" | "organization" | "private";
+  // True when the signed-in user was added to the project by name.
+  sharedWithMe: boolean;
+  // How many people were added by name; null for readers who may not see who has access.
+  sharedCount: number | null;
   createdVia: "manual" | "mcp";
   isArchived: boolean;
   uncategorizedName: string;
@@ -68,20 +73,29 @@ function serialize(
   iconCount: number,
   sampleIcons: SampleIcon[],
 ): ProjectSummary {
-  const canSeeGroup =
-    actor.isAdmin ||
-    String(project.ownerId) === actor.id ||
-    ((project.visibility ?? "private") === "public" && (project.isArchived ?? false) === false);
+  // Documents written before sharing existed lack the newer fields, so every one gets its default here.
+  const accessInfo = {
+    ownerId: project.ownerId,
+    visibility: project.visibility ?? "private",
+    isArchived: project.isArchived ?? false,
+    organizationId: project.organizationId ?? null,
+    organizationRole: project.organizationRole ?? "viewer",
+    shares: project.shares ?? [],
+    allowEditorSharing: project.allowEditorSharing ?? null,
+  };
 
+  const access = describeAccess(actor, accessInfo);
   return {
     id: String(project._id),
-    groupId: canSeeGroup && project.groupId ? String(project.groupId) : null,
+    groupId: canView(actor, accessInfo) && project.groupId ? String(project.groupId) : null,
     name: project.name,
     description: project.description ?? "",
     prefix: project.prefix ?? "icon",
     color: project.color ?? "#3b82f6",
     purpose: project.purpose ?? "sprite",
-    visibility: project.visibility ?? "private",
+    visibility: accessInfo.visibility,
+    sharedWithMe: accessInfo.shares.some((share) => String(share.userId) === actor.id),
+    sharedCount: access.canShare ? accessInfo.shares.length : null,
     createdVia: project.createdVia ?? "manual",
     isArchived: project.isArchived ?? false,
     uncategorizedName: project.uncategorizedName ?? "",
@@ -90,11 +104,7 @@ function serialize(
     owner: owner ?? { id: String(project.ownerId), displayName: "Unknown user" },
     iconCount,
     sampleIcons,
-    access: describeAccess(actor, {
-      ownerId: project.ownerId,
-      visibility: project.visibility ?? "private",
-      isArchived: project.isArchived ?? false,
-    }),
+    access,
   };
 }
 
@@ -124,10 +134,10 @@ export async function listProjects(actor: SignedInActor, query: ListProjectsQuer
   const filter: Record<string, unknown> = {};
   const and: Record<string, unknown>[] = [];
 
-  // Non-admins see their own projects and active public ones; admins see everything.
-  if (!actor.isAdmin) and.push({ $or: [{ ownerId: mine }, { visibility: "public", isArchived: { $ne: true } }] });
+  and.push(visibleProjectsFilter(actor));
   if (query.scope === "mine") and.push({ ownerId: mine });
   if (query.scope === "public") and.push({ visibility: "public" });
+  if (query.scope === "shared") and.push({ "shares.userId": mine });
   if (query.status !== "all") and.push({ isArchived: query.status === "archived" });
   if (query.purpose !== "all") and.push({ purpose: query.purpose });
   if (query.owner) and.push({ ownerId: new mongoose.Types.ObjectId(query.owner) });
@@ -186,21 +196,15 @@ export async function listProjects(actor: SignedInActor, query: ListProjectsQuer
 
 export async function listProjectGroups(actor: SignedInActor) {
   const ownerId = new mongoose.Types.ObjectId(actor.id);
-  const publicGroupIds = actor.isAdmin
-    ? []
-    : await Project.distinct("groupId", { visibility: "public", isArchived: { $ne: true }, groupId: { $ne: null } });
+  // Groups of other people show up when they hold a project this user can see.
+  const visible = visibleProjectsFilter(actor);
+  const visibleGroupIds = actor.isAdmin ? [] : await Project.distinct("groupId", { ...visible, groupId: { $ne: null } });
   const groupFilter = actor.isAdmin
     ? {}
-    : { $or: [{ ownerId }, { _id: { $in: publicGroupIds } }] };
+    : { $or: [{ ownerId }, { _id: { $in: visibleGroupIds } }] };
   const groups = await ProjectGroup.find(groupFilter).sort({ updatedAt: -1, createdAt: -1, _id: -1 }).lean();
   const groupIds = groups.map((group) => group._id);
-  const projectFilter: Record<string, unknown> = { groupId: { $in: groupIds } };
-  if (!actor.isAdmin) {
-    projectFilter.$or = [
-      { ownerId },
-      { visibility: "public", isArchived: { $ne: true } },
-    ];
-  }
+  const projectFilter: Record<string, unknown> = { ...visible, groupId: { $in: groupIds } };
   const counts = groupIds.length
     ? await Project.aggregate<{ _id: Id; count: number }>([
         { $match: projectFilter },
@@ -286,14 +290,27 @@ export async function createProject(actor: SignedInActor, input: CreateProjectIn
   if (duplicate) {
     throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
   }
-  const { groupId, ...projectInput } = input;
+  const { groupId, isArchived = false, ...projectInput } = input;
   const project = await Project.create({
     ...projectInput,
+    isArchived,
     ...(groupId !== undefined ? { groupId: groupId ? new mongoose.Types.ObjectId(groupId) : null } : {}),
     createdVia,
     ownerId: new mongoose.Types.ObjectId(actor.id),
   });
   return getProjectDetail(project, actor);
+}
+
+// Sets who can open the project besides the people it is shared with. "organization" always means the owner's organization, whoever makes the change. Does not save.
+export async function setGeneralAccess(project: HydratedDocument<ProjectDoc>, visibility: ProjectSummary["visibility"]): Promise<void> {
+  if (visibility === "organization") {
+    const owner = await User.findById(project.ownerId).select({ organizationId: 1 }).lean();
+    if (!owner?.organizationId) throw new BadRequestError("The project's owner does not belong to an organization, so it cannot be shared with one.");
+    project.organizationId = owner.organizationId;
+  } else {
+    project.organizationId = null;
+  }
+  project.visibility = visibility;
 }
 
 export async function updateProject(project: HydratedDocument<ProjectDoc>, input: UpdateProjectInput, actor: SignedInActor) {
@@ -312,8 +329,9 @@ export async function updateProject(project: HydratedDocument<ProjectDoc>, input
       throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
     }
   }
+  if (input.visibility !== undefined && input.visibility !== project.visibility) await setGeneralAccess(project, input.visibility);
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined) project.set(key, value);
+    if (value !== undefined && key !== "visibility") project.set(key, value);
   }
   await project.save();
   return getProjectDetail(project, actor);

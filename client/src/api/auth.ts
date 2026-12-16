@@ -51,6 +51,16 @@ export async function loginWithMicrosoft(args: {
   }
 }
 
+// Saves the user's own profile picture: a small JPEG or PNG as a data: URL.
+export async function saveProfilePicture(token: string, picture: string): Promise<ServerUser> {
+  try {
+    const { data } = await axios.put<{ user: ServerUser }>(`${API_BASE}/api/auth/me/picture`, { picture }, { headers: { Authorization: `Bearer ${token}` } });
+    return data.user;
+  } catch (err) {
+    throw wrapAxiosError(err, "save the profile picture");
+  }
+}
+
 export async function fetchCurrentUser(token: string): Promise<ServerUser> {
   try {
     const { data } = await axios.get<{ user: ServerUser }>(

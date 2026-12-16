@@ -7,16 +7,16 @@ type Variant = "primary" | "outline-primary" | "secondary" | "ghost" | "destruct
 type Size = "sm" | "md";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-primary text-primary-foreground hover:opacity-90",
+  primary: "bg-primary text-primary-foreground shadow-sm hover:brightness-93",
   "outline-primary": "border border-primary bg-background text-primary hover:bg-primary/10",
-  secondary: "border border-input bg-background text-foreground hover:bg-accent",
+  secondary: "border border-border bg-background text-foreground hover:bg-accent",
   ghost: "text-foreground hover:bg-accent",
   destructive: "bg-destructive text-destructive-foreground hover:opacity-90",
 };
 
 const SIZES: Record<Size, string> = {
   sm: "h-8 gap-1.5 px-3 text-sm",
-  md: "h-9 gap-2 px-4 text-sm",
+  md: "h-9 gap-2 px-3.5 text-sm",
 };
 
 const BASE =

@@ -51,6 +51,7 @@ beforeEach(() => {
   // axe probes canvas support; jsdom has none and would log an error each time.
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   window.localStorage.clear();
+  vi.mocked(projectsApi.listAllProjects).mockResolvedValue([makeProject({ id: "p1", name: "Feather" }), makeProject({ name: "Glyphs", purpose: "font", visibility: "public" })]);
   vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ name: "Feather", description: "Line icons", iconCount: 3, visibility: "public" }), makeProject({ name: "Fonty", purpose: "font", isArchived: false })], total: 2, page: 1, limit: 100 });
   vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
   vi.mocked(iconsApi.searchIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 24 });
@@ -126,23 +127,23 @@ describe("signed-out and shell", () => {
 });
 
 describe("dashboard", () => {
-  it("project list, filters and the new project dialog", async () => {
+  it("library list, filters and the new library dialog", async () => {
     renderAt("/", <DashboardPage />);
     await screen.findByRole("heading", { name: "Feather" });
     await clean();
-    await userEvent.click(screen.getByRole("button", { name: "New Project" }));
+    await userEvent.click(screen.getByRole("button", { name: "New library" }));
     await clean();
   });
 
   it("empty state and a search with icon results", async () => {
-    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(projectsApi.listAllProjects).mockResolvedValue([]);
     renderAt("/", <DashboardPage />);
-    await screen.findByText(/No projects/i);
+    await screen.findByText(/no libraries yet/);
     await clean();
   });
 });
 
-describe("project workspace", () => {
+describe("library workspace", () => {
   it("icons as a grid, with a selection and the bulk bar", async () => {
     project("/projects/p1");
     await screen.findByRole("button", { name: "Open Home" }, { timeout: 8000 });
@@ -205,7 +206,7 @@ describe("project workspace", () => {
     await clean();
   });
 
-  it("a read-only project", async () => {
+  it("a read-only library", async () => {
     vi.mocked(projectsApi.getProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", access: READ_ONLY, purpose: "sprite" }));
     project("/projects/p1");
     await screen.findByRole("button", { name: "Open Home" });
@@ -259,9 +260,9 @@ describe("admin and tokens", () => {
     await clean();
   });
 
-  it("the project list for admins, with the Manage menu open", async () => {
+  it("the library list for admins, with the Manage menu open", async () => {
     renderAt("/admin/projects", <AdminProjectsPage />);
-    await screen.findByRole("table", { name: "Projects" });
+    await screen.findByRole("table", { name: "Libraries" });
     await clean();
     await userEvent.click(screen.getByRole("button", { name: "Delete Feather" }));
     await clean();

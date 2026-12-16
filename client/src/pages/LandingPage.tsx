@@ -3,8 +3,8 @@ import { FolderTree, Layers, Lock, ShieldCheck, type LucideIcon } from "lucide-r
 
 const FEATURES: Array<{ title: string; text: string; Icon: LucideIcon }> = [
   {
-    title: "Organize Projects and Folders",
-    text: "Keep icons organized in projects and nested folders. Quickly find assets with search, tags, and a structured library.",
+    title: "Organize Libraries and Folders",
+    text: "Keep icons organized in libraries and nested folders. Quickly find assets with search, tags, and a structured library.",
     Icon: FolderTree,
   },
   {
@@ -14,12 +14,12 @@ const FEATURES: Array<{ title: string; text: string; Icon: LucideIcon }> = [
   },
   {
     title: "Compile Icons to Sprites & Fonts",
-    text: "Turn a project's icons into SVG sprites and icon fonts with live previews, generated IDs and CSS classes, integration-ready code snippets, and downloadable packages.",
+    text: "Turn a library's icons into SVG sprites and icon fonts with live previews, generated IDs and CSS classes, integration-ready code snippets, and downloadable packages.",
     Icon: Layers,
   },
   {
     title: "Private or Public Libraries",
-    text: "Keep projects private or share public icon libraries that teams and communities can reuse.",
+    text: "Keep libraries private or share public icon libraries that teams and communities can reuse.",
     Icon: Lock,
   },
 ];
@@ -27,7 +27,7 @@ const FEATURES: Array<{ title: string; text: string; Icon: LucideIcon }> = [
 export default function LandingPage({ onSignIn }: { onSignIn: () => void }) {
   return (
     <>
-      <main id="main" className="pt-14.25">
+      <main id="main" className="pt-12">
         <section aria-labelledby="landing-title" className="bg-linear-to-b from-primary/10 to-transparent">
           <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-24">
             <h1 id="landing-title" className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">

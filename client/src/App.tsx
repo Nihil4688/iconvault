@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import LoginModal from "./components/LoginModal";
 import AppHeader from "./components/shell/AppHeader";
-import { HeaderActionsContext } from "./context/headerActionsContext";
 import { HeaderSlotContext } from "./context/headerSlotContext";
 import { useAuth } from "./context/AuthContext";
 import { useToast } from "./context/ToastContext";
@@ -69,7 +68,6 @@ function App() {
   }, [initializing, showToast]);
 
   const [crumbSlot, setCrumbSlot] = useState<HTMLElement | null>(null);
-  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   if (suppressLoginModal && location.pathname === "/") {
     setSuppressLoginModal(false);
   }
@@ -104,8 +102,7 @@ setLoginOpen(false);
         </div>
       ) : currentUser ? (
         <HeaderSlotContext.Provider value={crumbSlot}>
-          <HeaderActionsContext.Provider value={actionsSlot}>
-          <AppHeader onSignIn={openLogin} onSignOut={handleSignOut} crumbRef={setCrumbSlot} actionsRef={setActionsSlot} />
+          <AppHeader onSignIn={openLogin} onSignOut={handleSignOut} crumbRef={setCrumbSlot} />
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/signin" element={<Navigate to="/dashboard" replace />} />
@@ -117,7 +114,6 @@ setLoginOpen(false);
             <Route path="/admin/projects" element={<AdminProjectsPage />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
-          </HeaderActionsContext.Provider>
         </HeaderSlotContext.Provider>
       ) : (
         <>

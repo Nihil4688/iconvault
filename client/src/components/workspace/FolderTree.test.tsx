@@ -168,13 +168,13 @@ describe("folder actions", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
     const dialog = screen.getByRole("dialog", { name: "Move “UI”" });
     const select = within(dialog).getByLabelText("Move into");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Project root", "Brand"]);
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Library root", "Brand"]);
     await userEvent.selectOptions(select, "brand");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move folder" }));
     expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "ui" }), "brand");
   });
 
-  it("moves a subfolder to the project root", async () => {
+  it("moves a subfolder to the library root", async () => {
     const { onMove } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Actions for folder Arrows" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
@@ -220,7 +220,7 @@ describe("dropping icons", () => {
     expect(onDropIcons).toHaveBeenCalledWith("brand", ["a", "b"]);
   });
 
-  it("moves them to the project root when dropped on Uncategorized", () => {
+  it("moves them to the library root when dropped on Uncategorized", () => {
     const { onDropIcons } = setup();
     fireEvent.drop(rowOf("Uncategorized"), { dataTransfer: dragData(["a"]) });
     expect(onDropIcons).toHaveBeenCalledWith(null, ["a"]);

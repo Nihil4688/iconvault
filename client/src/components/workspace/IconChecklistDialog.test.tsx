@@ -73,14 +73,14 @@ describe("opening", () => {
     expect(await ready()).toBeInTheDocument();
   });
 
-  it("says when the project has no icons and cannot generate", async () => {
+  it("says when the library has no icons and cannot generate", async () => {
     listIcons.mockResolvedValue({ icons: [], total: 0, page: 1, limit: 1000 });
     setup();
-    expect(await within(dialog()).findByText("This project has no icons yet.")).toBeInTheDocument();
+    expect(await within(dialog()).findByText("This library has no icons yet.")).toBeInTheDocument();
     expect(within(dialog()).getByRole("button", { name: "Build sprite (0 icons)" })).toBeDisabled();
   });
 
-  it("fetches every page of a large project", async () => {
+  it("fetches every page of a large library", async () => {
     const first = Array.from({ length: 2 }, (_, i) => makeIcon({ id: `a${i}`, name: `A${i}`, slug: `a${i}` }));
     listIcons.mockResolvedValueOnce({ icons: first, total: 3, page: 1, limit: 1000 }).mockResolvedValueOnce({ icons: [makeIcon({ id: "b", name: "B", slug: "b" })], total: 3, page: 2, limit: 1000 });
     setup();
@@ -316,7 +316,7 @@ describe("finding and choosing", () => {
 });
 
 describe("generating", () => {
-  it("hands back the ticked ids in project order and shows the count on the button", async () => {
+  it("hands back the ticked ids in library order and shows the count on the button", async () => {
     const p = setup();
     await ready();
     await userEvent.click(row(/Home/));

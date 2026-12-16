@@ -72,12 +72,12 @@ export default function ProjectPage() {
     return (
       <main id="main" tabIndex={-1} className="mx-auto max-w-3xl px-4 pb-16 pt-26.25 text-center outline-none">
         <div role="alert" className="rounded-2xl border border-border bg-card p-8">
-          <h1 className="text-xl font-semibold">{missing ? "Project not found" : "Could not load the project"}</h1>
+          <h1 className="text-xl font-semibold">{missing ? "Library not found" : "Could not load the library"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{missing ? "It may have been deleted, or it is private and belongs to someone else." : project.error.message}</p>
           <div className="mt-4 flex justify-center gap-2">
             {!missing && <Button onClick={project.reload}>Try Again</Button>}
             <Link to="/dashboard" className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-              Back to Projects
+              Back to Libraries
             </Link>
           </div>
         </div>
@@ -88,7 +88,7 @@ export default function ProjectPage() {
   if (!project.data) {
     return (
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-16 pt-22.25 outline-none">
-        <div role="status" aria-busy="true" aria-label="Loading Project" className="space-y-4">
+        <div role="status" aria-busy="true" aria-label="Loading Library" className="space-y-4">
           <div className="h-8 w-48 animate-pulse rounded-lg bg-muted" />
           <div className="h-64 animate-pulse rounded-2xl bg-muted" />
         </div>
@@ -114,8 +114,8 @@ export default function ProjectPage() {
 
   return (
     <WorkspaceContext.Provider value={context}>
-      <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden pt-14.25 outline-none">
-        <ProjectHeader project={project.data} actionsRef={setActionsSlot} />
+      <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden pt-12 outline-none">
+        <ProjectHeader project={project.data} actionsRef={setActionsSlot} onSharingChanged={project.reload} />
 
         <div className="flex min-h-0 flex-1 flex-col">
           {onIconsSection ? (

@@ -50,7 +50,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(p.visibility, "private");
       assert.equal(p.iconCount, 0);
       assert.equal(p.owner.id, owner.id);
-      assert.deepEqual(p.access, { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canManage: true });
+      assert.deepEqual(p.access, { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canShare: true, canManage: true });
     });
 
     it("rejects bad input with 400 and a readable message", async () => {
@@ -84,7 +84,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     it("lets another user see a public project, read-only", async () => {
       const r = await h.call(other.token, "GET", `/api/projects/${pub.id}`);
       assert.equal(r.status, 200);
-      assert.deepEqual(r.body.access, { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canManage: false });
+      assert.deepEqual(r.body.access, { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canShare: false, canManage: false });
       assert.equal(r.body.owner.email, undefined, "other users do not see the owner's email");
     });
 

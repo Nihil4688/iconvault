@@ -25,6 +25,9 @@ export async function startHarness() {
   // Safety: only ever touch a database created by this test.
   assert.match(dbName, /^svg-compiler-test-/);
 
+  // Tests never use the Microsoft settings of the machine they run on.
+  delete process.env.MS_CLIENT_SECRET;
+  delete process.env.MS_ORGANIZATION_NAME;
   process.env.SESSION_SECRET = "http-test-secret-0123456789";
   // These suites make thousands of requests from one address; the limiter has its own tests.
   process.env.RATE_LIMIT_DISABLED = "1";
@@ -38,10 +41,10 @@ export async function startHarness() {
   const adminEmails: string[] = [];
   let counter = 0;
 
-  async function makeUser(label: string, options: { admin?: boolean } = {}): Promise<TestUser> {
+  async function makeUser(label: string, options: { admin?: boolean; organizationId?: string } = {}): Promise<TestUser> {
     counter += 1;
     const email = `${label}-${counter}@example.test`;
-    const user = await User.create({ provider: "google", providerId: `${label}-${counter}`, email, emailVerified: true, displayName: label });
+    const user = await User.create({ provider: "google", providerId: `${label}-${counter}`, email, emailVerified: true, displayName: label, ...(options.organizationId ? { organizationId: options.organizationId } : {}) });
     if (options.admin) {
       adminEmails.push(email);
       process.env.ADMIN_EMAILS = adminEmails.join(",");

@@ -81,14 +81,14 @@ afterEach(() => {
 describe("loading and failure", () => {
   it("shows a loading state first", () => {
     renderPage();
-    expect(screen.getByRole("status", { name: "Loading project" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading library" })).toHaveAttribute("aria-busy", "true");
   });
 
-  it("explains a project that does not exist, with a way back", async () => {
-    getProject.mockRejectedValue(new ApiError("Project not found.", 404));
+  it("explains a library that does not exist, with a way back", async () => {
+    getProject.mockRejectedValue(new ApiError("Library not found.", 404));
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Project not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/dashboard");
+    expect(await screen.findByRole("heading", { name: "Library not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Libraries" })).toHaveAttribute("href", "/dashboard");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -104,14 +104,14 @@ describe("loading and failure", () => {
 describe("sprite or font section", () => {
   const sprite = () => getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
 
-  it("a sprite project has a Sprite section and no Font section", async () => {
+  it("a sprite library has a Sprite section and no Font section", async () => {
     sprite();
     renderPage();
     expect(await screen.findByRole("link", { name: "Sprite Builder" })).toHaveAttribute("href", "/projects/p1/sprite");
     expect(screen.queryByRole("link", { name: "Font Builder" })).not.toBeInTheDocument();
   });
 
-  it("sends a sprite project away from /font, and a font project away from /sprite", async () => {
+  it("sends a sprite library away from /font, and a font library away from /sprite", async () => {
     sprite();
     const first = renderPage("/projects/p1/font");
     await screen.findByRole("heading", { level: 1, name: "Feather" });
@@ -125,8 +125,8 @@ describe("sprite or font section", () => {
   });
 });
 
-describe("moving from one project to another", () => {
-  it("never lets the previous project decide what the next one shows", async () => {
+describe("moving from one library to another", () => {
+  it("never lets the previous library decide what the next one shows", async () => {
     const detail = (id: string, purpose: "sprite" | "font") => makeDetail({ id, name: id === "p1" ? "First" : "Second", purpose });
     let release: (() => void) | undefined;
     getProject.mockImplementation((id: string) => (id === "p1" ? Promise.resolve(detail("p1", "sprite")) : new Promise((resolve) => { release = () => resolve(detail("p2", "font")); })));
@@ -138,7 +138,7 @@ describe("moving from one project to another", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Go to the second" }));
     // While the second project loads, nothing of the first is shown and no redirect happens.
-    expect(await screen.findByRole("status", { name: "Loading project" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Loading library" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: "First" })).not.toBeInTheDocument();
     expect(screen.getByTestId("where").textContent).toBe("/projects/p2/font");
     release?.();
@@ -149,46 +149,46 @@ describe("moving from one project to another", () => {
 });
 
 describe("header", () => {
-  it("shows the AI icon for an MCP-created project", async () => {
-    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "MCP Project", createdVia: "mcp" }));
+  it("shows the AI icon for an MCP-created library", async () => {
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "MCP Library", createdVia: "mcp" }));
     renderPage();
 
-    await screen.findByRole("heading", { level: 1, name: "MCP Project" });
+    await screen.findByRole("heading", { level: 1, name: "MCP Library" });
     expect(screen.getByRole("img", { name: "Created with MCP" })).toBeInTheDocument();
   });
 
-  it("shows the project, its badges and owner, and links to each section with counts", async () => {
+  it("shows the library, its badges and owner, and links to each section with counts", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { level: 1, name: "Feather" })).toBeInTheDocument();
     // The prefix and the description are not shown in the project bar area.
     expect(screen.queryByText("Line icons")).not.toBeInTheDocument();
     expect(screen.getByText("Public")).toBeInTheDocument();
-    expect(screen.getByText("Icon Font Project")).toBeInTheDocument();
+    expect(screen.getByText("Font")).toBeInTheDocument();
     expect(screen.queryByText(/^Prefix:/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Font Builder" })).toHaveAttribute("href", "/projects/p1/font");
     expect(screen.queryByRole("link", { name: "Sprite Builder" })).not.toBeInTheDocument();
     expect(screen.queryByText(/^by /)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Feather")).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Libraries" })).not.toBeInTheDocument();
 
-    const nav = screen.getByRole("navigation", { name: "Project Sections" });
+    const nav = screen.getByRole("navigation", { name: "Library Sections" });
     expect(within(nav).getByRole("link", { name: /Icons/ })).toHaveTextContent("7");
     // The Trash tab shows its label alongside the icon and has no count.
     expect(within(nav).getByText("Trash")).not.toHaveClass("sr-only");
-    expect(within(nav).queryByRole("link", { name: "Project Settings" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Library Settings" })).not.toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /Icons/ })).toHaveAttribute("aria-current", "page");
 
-    const settingsLink = within(screen.getByRole("banner")).getByRole("link", { name: "Project Settings" });
+    const settingsLink = within(screen.getByRole("banner")).getByRole("link", { name: "Library Settings" });
     expect(settingsLink).toHaveClass("border", "border-border");
     const uploadButton = within(screen.getByRole("banner")).getAllByRole("button", { name: "Upload Icons" })[0];
     expect(settingsLink.compareDocumentPosition(uploadButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says the project is read-only when the user cannot edit it", async () => {
+  it("says the library is read-only when the user cannot edit it", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", access: READ_ONLY, owner: { id: "u2", displayName: "Grace" } }));
     renderPage();
-    expect(await screen.findByRole("note")).toHaveTextContent(/only its owner can change it/i);
+    expect(await screen.findByRole("note")).toHaveTextContent(/can view this library but not change it/i);
     expect(screen.queryByRole("button", { name: "New folder" })).not.toBeInTheDocument();
   });
 
@@ -199,7 +199,7 @@ describe("header", () => {
     expect(screen.getByRole("button", { name: "New folder" })).toBeInTheDocument();
   });
 
-  it("marks a draft project", async () => {
+  it("marks a draft library", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", isArchived: true }));
     renderPage();
     expect(await screen.findByText("Draft")).toBeInTheDocument();
@@ -231,7 +231,7 @@ describe("sections", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/trash");
     expect(screen.getByRole("heading", { name: "Trash" }).closest("section")?.parentElement?.parentElement?.parentElement).toHaveClass("overflow-hidden");
 
-    await userEvent.click(screen.getByRole("link", { name: "Project Settings" }));
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
     expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
   });
 
@@ -376,7 +376,7 @@ describe("icon selection across tabs", () => {
     expect(screen.queryByText("1 icon selected")).not.toBeInTheDocument();
   });
 
-  it("keeps the selection when the user moves between Trash, Project Settings and the Icons tab without building anything", async () => {
+  it("keeps the selection when the user moves between Trash, Library Settings and the Icons tab without building anything", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage();
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -387,7 +387,7 @@ describe("icon selection across tabs", () => {
     await userEvent.click(screen.getByRole("link", { name: /Trash/ }));
     expect(await screen.findByText("The trash is empty.")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("link", { name: "Project Settings" }));
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
     expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("link", { name: /Icons/ }));
@@ -466,7 +466,7 @@ describe("icon selection across tabs", () => {
     );
   });
 
-  it("automatically builds uncategorized icons when entering Font Builder from the project root", async () => {
+  it("automatically builds uncategorized icons when entering Font Builder from the library root", async () => {
     fontAutoBuild.enabled = true;
     fontAutoBuild.delayMs = 0;
     renderPage();
@@ -548,7 +548,7 @@ describe("folder selection", () => {
     expect(screen.getByRole("button", { name: /^All icons/ })).toHaveAttribute("aria-current", "true");
   });
 
-  it("uses the project's icon count for All icons and the folder list's count for Uncategorized", async () => {
+  it("uses the library's icon count for All icons and the folder list's count for Uncategorized", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByRole("button", { name: /^All icons/ })).toHaveTextContent("7");
@@ -668,22 +668,22 @@ describe("dropping icons on a folder", () => {
   });
 
   it("reports a failure", async () => {
-    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("You can only change projects you own.", 403));
+    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("You can only change libraries you own.", 403));
     renderPage();
     await screen.findByRole("heading", { level: 1 });
     await drop(/^Uncategorized/, ["a"]);
     expect(iconsApi.batchMoveIcons).toHaveBeenCalledWith("p1", ["a"], null);
-    expect(await screen.findByText("You can only change projects you own.")).toBeInTheDocument();
+    expect(await screen.findByText("You can only change libraries you own.")).toBeInTheDocument();
   });
 });
 
-describe("the project name in the bar", () => {
+describe("the library name in the bar", () => {
   it("is 16px, cut off with an ellipsis when long, and never pushes the badges onto another row", async () => {
-    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "A very long project name that goes on and on and on (Copy)", purpose: "sprite", visibility: "private" }));
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "A very long library name that goes on and on and on (Copy)", purpose: "sprite", visibility: "private" }));
     renderPage();
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading).toHaveClass("truncate", "min-w-0", "text-base");
-    expect(heading).toHaveAttribute("title", "A very long project name that goes on and on and on (Copy)");
+    expect(heading).toHaveAttribute("title", "A very long library name that goes on and on and on (Copy)");
     const badges = screen.getByText("Private").closest("div") as HTMLElement;
     expect(badges).toHaveClass("shrink-0", "flex-nowrap");
     expect(heading.parentElement).not.toHaveClass("flex-wrap");

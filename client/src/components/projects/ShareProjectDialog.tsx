@@ -1,18 +1,21 @@
-// Shares a public project: shows its address in a read-only field and copies it. It also says who can open the link, since a draft only opens for its owner (and admins).
-import { Check, Copy, Globe, Link, Lock } from "lucide-react";
+// The Share box of a library, the same for everyone who can open it: who has access (SharingPanel) and its link, with a button that copies it.
+import { Check, Copy, Link } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api/types";
 import { copyText } from "../../lib/clipboard";
 import { Button } from "../ui/Button";
 import Dialog from "../ui/Dialog";
+import SharingPanel from "./SharingPanel";
 
 type ShareProjectDialogProps = {
   open: boolean;
   project: ProjectSummary | null;
   onClose: () => void;
+  // Called after every saved change, so the screen behind can refresh.
+  onChanged?: () => void;
 };
 
-export default function ShareProjectDialog({ open, project, onClose }: ShareProjectDialogProps) {
+export default function ShareProjectDialog({ open, project, onClose, onChanged }: ShareProjectDialogProps) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -44,7 +47,7 @@ export default function ShareProjectDialog({ open, project, onClose }: ShareProj
       footer={
         <>
           <Button variant="secondary" onClick={close}>
-            Cancel
+            Close
           </Button>
           <Button
             variant="primary"
@@ -56,29 +59,24 @@ export default function ShareProjectDialog({ open, project, onClose }: ShareProj
         </>
       }
     >
-      <div>
-        <div className="text-md font-medium mb-1.5 text-foreground">
-          Project Link
+      {project && (
+        <div className="mb-5 border-b border-border pb-5">
+          <SharingPanel key={project.id} projectId={project.id} onChanged={onChanged} />
         </div>
-        <div className="h-9 flex items-center rounded-lg border border-border px-3 text-sm bg-muted text-foreground">
+      )}
+      <div>
+        <div className="mb-2 text-sm font-medium text-foreground">
+          Library Link
+        </div>
+        <div className="flex h-10 items-center rounded-lg border border-border bg-muted px-3 text-sm text-foreground">
           <Link aria-hidden="true" className="mr-3 h-4 w-4 shrink-0" />
           <span className="truncate" title={link}>
             {link}
           </span>
         </div>
       </div>
-      <p className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
-        {project?.isArchived ? (
-          <>
-            <Lock aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-            This project is a draft, so only its owner can open this link. Mark it as active to share it with others.
-          </>
-        ) : (
-          <>
-            <Globe aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-            Anyone signed in to IconVault can open this link.
-          </>
-        )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {project?.visibility === "public" ? "Anyone signed in to IconVault can open this link." : "This link only opens for people who have access."}
       </p>
       <p role="status" aria-live="polite" className={failed ? "mt-3 text-sm font-medium text-destructive" : "sr-only"}>
         {failed ? "Could not copy to the clipboard. Select the link and copy it yourself." : copied ? "Link copied to the clipboard." : ""}

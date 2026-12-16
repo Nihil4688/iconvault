@@ -28,6 +28,16 @@
   --ring: 221 83% 48%;
   /* The lighter band that sweeps across a shimmer block. */
   --skeleton-sheen: 240 16% 92%;
+  /* The library manager's own colours: the page behind the cards, the two library types, and the Draft / Published switch. */
+  --canvas: #fafafa;
+  --font-soft: #efe6fb;
+  --font-strong: #5b2a9e;
+  --sprite-soft: #ddf1f8;
+  --sprite-strong: #0b5d78;
+  --draft-soft: #ffefcf;
+  --draft-strong: #8a5300;
+  --published: #0f7a41;
+  --published-foreground: #ffffff;
 }
 
 .dark {
@@ -51,6 +61,15 @@
   --input: 240 4% 44%;
   --ring: 217 91% 60%;
   --skeleton-sheen: 240 6% 22%;
+  --canvas: #0c0c0f;
+  --font-soft: rgb(167 115 245 / 0.18);
+  --font-strong: #c9a9f7;
+  --sprite-soft: rgb(56 189 235 / 0.16);
+  --sprite-strong: #7dd3f0;
+  --draft-soft: rgb(245 170 40 / 0.18);
+  --draft-strong: #f5b94f;
+  --published: #22a35a;
+  --published-foreground: #04130b;
 }
 
 /* Makes the tokens available as utilities: bg-background, text-foreground, border-border, ring-ring, bg-primary, text-muted-foreground, ... */
@@ -74,6 +93,16 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-canvas: var(--canvas);
+  --color-font-soft: var(--font-soft);
+  --color-font-strong: var(--font-strong);
+  --color-sprite-soft: var(--sprite-soft);
+  --color-sprite-strong: var(--sprite-strong);
+  --color-draft-soft: var(--draft-soft);
+  --color-draft-strong: var(--draft-strong);
+  --color-published: var(--published);
+  --color-published-foreground: var(--published-foreground);
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
 }
 
 :root {

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import type { Request } from "express";
 import { BadRequestError, NotFoundError } from "../lib/errors.js";
 import { actorOf, escapeRegExp, loadProject, parseObjectId } from "../lib/http.js";
+import { visibleProjectsFilter } from "../lib/projectVisibility.js";
 import { createProjectSchema, updateProjectSchema, updateIconSchema, batchMoveSchema, batchTagSchema, batchDeleteSchema, buildFontSchema, copyIconsSchema, iconIdsSchema, MAX_FONT_ICONS, objectId } from "../lib/validation.js";
 import { listProjectsQuerySchema, pasteIconSchema } from "../lib/validation.js";
 import Icon from "../models/Icon.js";
@@ -55,7 +56,7 @@ const MCP_TOOLS = [
   { name: "project_activity", description: "Read recent activity for a visible project.", inputSchema: { type: "object", properties: { projectId: projectArg, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["projectId"] } },
   { name: "audit_log", description: "Alias for project_activity; read recent activity for a visible project.", inputSchema: { type: "object", properties: { projectId: projectArg, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["projectId"] } },
   { name: "create_project", description: "Create a project owned by the authenticated user. Before calling this tool, ask the user whether it should be a sprite or font project and whether it should be public or private if either choice is missing.", inputSchema: { type: "object", properties: { name: field("string"), description: field("string"), prefix: field("string"), color: field("string"), purpose: { type: "string", enum: ["sprite", "font"] }, visibility: { type: "string", enum: ["public", "private"] } }, required: ["name", "purpose", "visibility"] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "update_project", description: "Update settings of a project you own.", inputSchema: { type: "object", properties: { projectId: projectArg, name: field("string"), description: field("string"), prefix: field("string"), color: field("string"), visibility: { type: "string", enum: ["public", "private"] }, isArchived: field("boolean"), uncategorizedName: field("string") }, required: ["projectId"] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: "update_project", description: "Update settings of a project you own.", inputSchema: { type: "object", properties: { projectId: projectArg, name: field("string"), description: field("string"), prefix: field("string"), color: field("string"), visibility: { type: "string", enum: ["public", "organization", "private"] }, isArchived: field("boolean"), uncategorizedName: field("string") }, required: ["projectId"] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: "delete_project", description: "Permanently delete a project and its icons, versions, folders, and build history.", inputSchema: { type: "object", properties: { projectId: projectArg }, required: ["projectId"] }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
   { name: "duplicate_project", description: "Duplicate a visible project into a new private project owned by you.", inputSchema: { type: "object", properties: { projectId: projectArg }, required: ["projectId"] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: "import_project", description: "Import a project export from base64 encoded ZIP data.", inputSchema: { type: "object", properties: { archiveBase64: field("string") }, required: ["archiveBase64"] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
@@ -214,7 +215,7 @@ export async function callMcpTool(req: Request, name: string, raw: unknown) {
         const project = await loadProject(actor, (input as { projectId: string }).projectId, "view");
         return result(await listIcons(project._id, { folder: "all", includeSubfolders: false, tag, trash: false, sort: "name", page: 1, limit: (input as any).limit ?? 100, withSvg: false }));
       }
-      const projectFilter = actor.isAdmin ? { isArchived: false } : { isArchived: false, $or: [{ ownerId: new mongoose.Types.ObjectId(actor.id) }, { visibility: "public" as const }] };
+      const projectFilter = { isArchived: false, ...visibleProjectsFilter(actor) };
       const visibleIds = await Project.find(projectFilter).distinct("_id");
       const found = await Icon.find({ projectId: { $in: visibleIds }, deletedAt: null, tags: tag }).sort({ name: 1, _id: 1 }).limit((input as any).limit ?? 100).lean();
       return result({ icons: found.map((icon) => serializeIcon(icon, false)), total: await Icon.countDocuments({ projectId: { $in: visibleIds }, deletedAt: null, tags: tag }), page: 1, limit: (input as any).limit ?? 100 });

@@ -5,6 +5,7 @@ import { hashToken, looksLikeApiToken } from "../lib/apiToken.js";
 import { verifySessionToken } from "../lib/session.js";
 import ApiToken from "../models/ApiToken.js";
 import { isAdminUser } from "../lib/admins.js";
+import { ensureOrganization } from "../services/organizationService.js";
 import User, { type UserDoc } from "../models/User.js";
 
 // User object attached to the request after successful authentication.
@@ -110,6 +111,8 @@ export async function requireUser(
       res.status(401).json({ error: "This session was signed out. Please sign in again." });
       return;
     }
+    // Never fail a request over this: without an organization the person only misses organization sharing.
+    await ensureOrganization(user).catch((err: unknown) => console.warn("[auth] Could not save the organization.", err));
     req.user = user;
     req.isAdmin = isAdminUser(user);
     req.authMethod = "session";

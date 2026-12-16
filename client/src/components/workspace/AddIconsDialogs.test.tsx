@@ -74,9 +74,9 @@ describe("UploadDialog: files", () => {
   it("hides the root folder option when Uncategorized is absent from the sidebar", async () => {
     setup();
 
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" }));
 
-    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Library Root)" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
   });
 
@@ -85,9 +85,9 @@ describe("UploadDialog: files", () => {
     vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [makeIcon({ id: "source-icon", name: "Arrow" })], total: 1, page: 1, limit: 200 });
     setup({ initialTab: "copy" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" }));
 
-    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Library Root)" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
   });
 
@@ -96,7 +96,7 @@ describe("UploadDialog: files", () => {
     vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [makeIcon({ id: "source-icon", name: "Arrow" })], total: 1, page: 1, limit: 200 });
     setup();
 
-    for (const tab of ["Paste SVG code", "From Another Project"]) {
+    for (const tab of ["Paste SVG code", "From Another Library"]) {
       await userEvent.click(screen.getByRole("tab", { name: tab }));
       expect(screen.getByRole("dialog", { name: "Add icons" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Import a sprite" })).not.toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("UploadDialog: files", () => {
     expect((screen.getByTestId("file-input") as HTMLInputElement).accept).toContain(".ttf");
   });
 
-  it("copies selected icons through the integrated project tab", async () => {
+  it("copies selected icons through the integrated library tab", async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ id: "p1" }), makeProject({ id: "s1", name: "Feather" })], total: 2, page: 1, limit: 100 });
     vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [makeIcon({ id: "source-icon", name: "Arrow" })], total: 1, page: 1, limit: 200 });
     vi.mocked(iconsApi.copyIcons).mockResolvedValue(summary({ created: [makeIcon({ name: "Arrow" })] }));
@@ -181,7 +181,7 @@ describe("UploadDialog: files", () => {
     expect(screen.queryByText("more-icons.zip")).not.toBeInTheDocument();
   });
 
-  it("converts uploaded METROP icon projects to SVGs for the normal upload flow", async () => {
+  it("converts uploaded METROP icon libraries to SVGs for the normal upload flow", async () => {
     uploadIcons.mockResolvedValue(summary({ created: [makeIcon(), makeIcon()] }));
     setup();
 
@@ -248,7 +248,7 @@ describe("UploadDialog: files", () => {
     expect(selectedFolder).toHaveClass("bg-accent");
     expect(selectedFolder).toHaveClass("hover:bg-accent");
     expect(selectedFolder.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(within(folderMenu).getByRole("menuitemradio", { name: "Uncategorized (Project Root)" }).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(within(folderMenu).getByRole("menuitemradio", { name: "Uncategorized (Library Root)" }).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     const subfolder = within(folderMenu).getByRole("menuitemradio", { name: "Arrows" });
     expect(subfolder.querySelector(".folder-option-row")).toHaveStyle({ paddingLeft: "18px" });
     expect(subfolder.querySelector(".folder-tree-connector-above")).toBeInTheDocument();
@@ -532,7 +532,7 @@ describe("CopyFromProjectDialog", () => {
     return props;
   }
 
-  it("offers the other projects and loads the first one's icons", async () => {
+  it("offers the other libraries and loads the first one's icons", async () => {
     setup();
     expect(await screen.findByRole("button", { name: "Folder: All icons" })).toBeInTheDocument();
     const sourcePicker = await screen.findByRole("button", { name: "Copy From: Feather 0 icons" });
@@ -545,7 +545,7 @@ describe("CopyFromProjectDialog", () => {
     expect(iconsApi.listIcons).toHaveBeenCalledWith("s1", { sort: "name", limit: 1000 });
   });
 
-  it("filters source icons by the selected folder and defaults back to all icons for another project", async () => {
+  it("filters source icons by the selected folder and defaults back to all icons for another library", async () => {
     vi.mocked(foldersApi.listFolders).mockResolvedValue({
       folders: [makeFolder({ id: "source-folder", projectId: "s1", name: "Source folder", iconCount: 1 })],
       uncategorizedCount: 0,
@@ -564,7 +564,7 @@ describe("CopyFromProjectDialog", () => {
     await waitFor(() => expect(iconsApi.listIcons).toHaveBeenLastCalledWith("s2", { sort: "name", limit: 1000 }));
   });
 
-  it("shows all 602 icons in the source project and lets Select All pick them", async () => {
+  it("shows all 602 icons in the source library and lets Select All pick them", async () => {
     const allIcons = Array.from({ length: 602 }, (_, i) => makeIcon({ id: `icon-${i}`, name: `Icon ${i}` }));
     vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: sources, total: 3, page: 1, limit: 100 });
     vi.mocked(iconsApi.listIcons).mockImplementation(async (_projectId, params) => ({
@@ -587,7 +587,7 @@ describe("CopyFromProjectDialog", () => {
     const props = setup();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Arrow" }));
     expect(screen.getByRole("button", { name: "Copy 1 icon" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" }));
     await userEvent.click(within(screen.getByRole("menu", { name: "Folder" })).getByRole("menuitemradio", { name: "Arrows" }));
     await userEvent.click(screen.getByRole("button", { name: /If an Icon with That Name Exists:/i }));
     await userEvent.click(within(screen.getByRole("menu", { name: "If an Icon with That Name Exists" })).getByRole("menuitemradio", { name: "Replace It (the Old One Is Kept as a Version)" }));
@@ -640,7 +640,7 @@ describe("CopyFromProjectDialog", () => {
     expect(screen.getByRole("checkbox", { name: "Bell" })).toBeChecked();
   });
 
-  it("forgets ticks when another project is chosen", async () => {
+  it("forgets ticks when another library is chosen", async () => {
     setup();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Arrow" }));
     await userEvent.click(screen.getByRole("button", { name: "Copy From: Feather (yours) (0 icons)" }));
@@ -649,7 +649,7 @@ describe("CopyFromProjectDialog", () => {
     expect(screen.getByText("0 icons selected")).toBeInTheDocument();
   });
 
-  it("searches the source project's icons", async () => {
+  it("searches the source library's icons", async () => {
     setup();
     await screen.findByRole("checkbox", { name: "Arrow" });
     await userEvent.type(screen.getByRole("searchbox", { name: "Search Icons" }), "bel");
@@ -657,17 +657,17 @@ describe("CopyFromProjectDialog", () => {
   });
 
   it("shows a failed copy inside the dialog", async () => {
-    vi.mocked(iconsApi.copyIcons).mockRejectedValue(new ApiError("You can only change projects you own.", 403));
+    vi.mocked(iconsApi.copyIcons).mockRejectedValue(new ApiError("You can only change libraries you own.", 403));
     const props = setup();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Arrow" }));
     await userEvent.click(screen.getByRole("button", { name: "Copy 1 icon" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You can only change projects you own.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can only change libraries you own.");
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it("says so when there is no other project", async () => {
+  it("says so when there is no other library", async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [sources[0] as ReturnType<typeof makeProject>], total: 1, page: 1, limit: 100 });
     render(<CopyFromProjectDialog open targetProjectId="p1" targetFolders={[]} defaultFolderId={null} onClose={vi.fn()} onCopied={vi.fn()} />);
-    expect(await screen.findByText("There is no other project to copy from yet.")).toBeInTheDocument();
+    expect(await screen.findByText("There is no other library to copy from yet.")).toBeInTheDocument();
   });
 });

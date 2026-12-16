@@ -38,7 +38,7 @@ function DeleteForm({ user, onClose, onDeleted }: { user: AdminUser; onClose: ()
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (transferring && !target) {
-      setError("Choose who receives the projects.");
+      setError("Choose who receives the libraries.");
       return;
     }
     setBusy(true);
@@ -62,7 +62,7 @@ function DeleteForm({ user, onClose, onDeleted }: { user: AdminUser; onClose: ()
 
       {hasProjects ? (
         <fieldset className="space-y-2" disabled={busy}>
-          <legend className="text-sm font-medium">They Own {pluralize(user.projectCount, "project")} with {pluralize(user.iconCount, "icon")}. What Happens to Them?</legend>
+          <legend className="text-sm font-medium">They Own {pluralize(user.projectCount, "library", "libraries")} with {pluralize(user.iconCount, "icon")}. What Happens to Them?</legend>
           <label className="flex cursor-pointer gap-2 text-sm">
             <input type="radio" name="projects" checked={choice === "transfer"} onChange={() => setChoice("transfer")} className="mt-0.5 accent-primary" />
             <span>Move Them to Another User</span>
@@ -83,7 +83,7 @@ function DeleteForm({ user, onClose, onDeleted }: { user: AdminUser; onClose: ()
           </label>
         </fieldset>
       ) : (
-        <p className="text-sm text-muted-foreground">They own no projects.</p>
+        <p className="text-sm text-muted-foreground">They own no libraries.</p>
       )}
 
       {others.error && !others.data && hasProjects && (
@@ -101,7 +101,7 @@ function DeleteForm({ user, onClose, onDeleted }: { user: AdminUser; onClose: ()
           Cancel
         </Button>
         <Button type="submit" variant="destructive" loading={busy}>
-          {transferring ? "Move projects and delete user" : "Delete user"}
+          {transferring ? "Move libraries and delete user" : "Delete user"}
         </Button>
       </DialogFooter>
     </form>

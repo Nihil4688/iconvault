@@ -23,7 +23,7 @@ export function getAdminEmails(): Set<string> {
 }
 
 // True when the Microsoft app is locked to one organization's tenant, whose directory controls the email claim.
-function isSingleTenantMicrosoft(): boolean {
+export function isSingleTenantMicrosoft(): boolean {
   const tenant = (process.env.MS_TENANT_ID ?? "").trim().toLowerCase();
   return tenant !== "" && !SHARED_TENANTS.has(tenant);
 }

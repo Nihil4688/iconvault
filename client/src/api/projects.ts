@@ -1,11 +1,21 @@
 // Projects API: list, create, read, update, delete, duplicate, export and import. All calls need a signed-in user.
 import { http } from "./http";
 import { filenameFromDisposition } from "./icons";
-import type { CreateProjectInput, DownloadedFile, ListProjectsParams, ProjectDetail, ProjectGroup, ProjectImportResult, ProjectList, UpdateProjectInput } from "./types";
+import type { CreateProjectInput, DownloadedFile, ListProjectsParams, ProjectDetail, ProjectGroup, ProjectImportResult, ProjectList, ProjectSummary, UpdateProjectInput } from "./types";
 
 export async function listProjects(params: ListProjectsParams = {}): Promise<ProjectList> {
   const { data } = await http.get<ProjectList>("/api/projects", { params });
   return data;
+}
+
+// Every project the person can see, drafts included, newest activity first.
+export async function listAllProjects(): Promise<ProjectSummary[]> {
+  const all: ProjectSummary[] = [];
+  for (let page = 1; ; page += 1) {
+    const { projects, total } = await listProjects({ status: "all", page, limit: 100 });
+    all.push(...projects);
+    if (projects.length === 0 || all.length >= total) return all;
+  }
 }
 
 export async function listProjectGroups(): Promise<ProjectGroup[]> {

@@ -39,7 +39,7 @@ type UploadDialogProps = {
 
 export default function UploadDialog({ open, onClose, ...rest }: UploadDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} dismissOnBackdrop={false} autoFocusField={false} title="Add Icons" description="Upload icons, paste SVG code, or copy icons from another project." size="lg" contentLayout="fit">
+    <Dialog open={open} onClose={onClose} dismissOnBackdrop={false} autoFocusField={false} title="Add Icons" description="Upload icons, paste SVG code, or copy icons from another library." size="lg" contentLayout="fit">
       <UploadForm onClose={onClose} {...rest} />
     </Dialog>
   );
@@ -363,7 +363,7 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
       tabs={[
         { value: "files", label: "Upload Files" },
         { value: "paste", label: "Paste SVG Code" },
-        { value: "copy", label: "From Another Project" },
+        { value: "copy", label: "From Another Library" },
       ]}
     >
       {tab === "files" && (

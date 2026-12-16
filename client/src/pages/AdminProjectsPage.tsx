@@ -60,32 +60,32 @@ export default function AdminProjectsPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-16 pt-[calc(57px+2rem)] outline-none">
-      <AdminCrumb page="Manage projects" />
-      <h1 className="mt-1 text-2xl font-bold tracking-tight">Manage Projects</h1>
-      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Every project in the workspace, including private and draft ones. Move a project to another owner or delete it for good.</p>
+    <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-16 pt-[calc(48px+2rem)] outline-none">
+      <AdminCrumb page="Manage libraries" />
+      <h1 className="mt-1 text-2xl font-bold tracking-tight">Manage Libraries</h1>
+      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Every library in the workspace, including private and draft ones. Move a library to another owner or delete it for good.</p>
       <AdminTabs />
       <ProjectStatCards stats={stats} />
 
       <div className="mt-6">
         <label htmlFor="admin-project-search" className="sr-only">
-          Search Projects
+          Search Libraries
         </label>
-        <input id="admin-project-search" type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search by project, prefix, owner name or email" autoComplete="off" className="h-9 w-full max-w-md rounded-lg border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring" />
+        <input id="admin-project-search" type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search by library, prefix, owner name or email" autoComplete="off" className="h-9 w-full max-w-md rounded-lg border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring" />
       </div>
 
       {owner && (
         <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5 text-sm">
           Owner: <span className="font-semibold">{rows[0]?.owner.displayName ?? "this user"}</span>
-          <button type="button" aria-label="Show Every Owner's Projects" onClick={() => setUrlParams({}, { replace: true })} className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <button type="button" aria-label="Show Every Owner's Libraries" onClick={() => setUrlParams({}, { replace: true })} className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </p>
       )}
 
       {pickedProjects.length > 0 && (
-        <div role="region" aria-label="Selected Projects" className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2">
-          <p className="mr-auto text-sm font-medium">{pluralize(pickedProjects.length, "project")} selected</p>
+        <div role="region" aria-label="Selected Libraries" className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2">
+          <p className="mr-auto text-sm font-medium">{pluralize(pickedProjects.length, "library", "libraries")} selected</p>
           <Button size="sm" icon={<UserCog aria-hidden="true" className="h-3.5 w-3.5" />} onClick={() => setBulkTransferring(true)}>
             Transfer Selected
           </Button>
@@ -106,23 +106,23 @@ export default function AdminProjectsPage() {
           </Button>
         </div>
       ) : !projects.data ? (
-        <div aria-busy="true" aria-label="Loading Projects" className="mt-4 h-48 animate-pulse rounded-xl bg-muted" />
+        <div aria-busy="true" aria-label="Loading Libraries" className="mt-4 h-48 animate-pulse rounded-xl bg-muted" />
       ) : rows.length === 0 ? (
-        <p className="mt-6 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{search ? `No projects match “${search}”.` : "There are no projects."}</p>
+        <p className="mt-6 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{search ? `No libraries match “${search}”.` : "There are no libraries."}</p>
       ) : (
         <>
           <p role="status" className="mt-4 text-sm text-muted-foreground">
-            {pluralize(total, "project")}
+            {pluralize(total, "library", "libraries")}
           </p>
           <div className={`relative mt-2 overflow-x-auto rounded-xl border border-border ${projects.loading ? "opacity-60" : ""}`}>
             <table className="w-full min-w-3xl text-left text-sm">
-              <caption className="sr-only">Projects</caption>
+              <caption className="sr-only">Libraries</caption>
               <thead className="bg-muted text-xs text-muted-foreground">
                 <tr>
                   <th scope="col" className="w-10 px-3 py-2">
-                    <input type="checkbox" aria-label="Select All Projects on This Page" checked={allTicked} onChange={(event) => setTicked({ key: listKey, ids: event.target.checked ? rows.map((project) => project.id) : [] })} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+                    <input type="checkbox" aria-label="Select All Libraries on This Page" checked={allTicked} onChange={(event) => setTicked({ key: listKey, ids: event.target.checked ? rows.map((project) => project.id) : [] })} className="h-4 w-4 accent-[hsl(var(--primary))]" />
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">Project</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Library</th>
                   <th scope="col" className="px-3 py-2 font-medium">Owner</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Icons</th>
                   <th scope="col" className="px-3 py-2 font-medium">Updated</th>
@@ -203,27 +203,27 @@ export default function AdminProjectsPage() {
         onDone={(result, ownerName) => {
           afterChange();
           const failed = result.failed.length;
-          showToast(failed > 0 ? `Moved ${pluralize(result.done, "project")} to ${ownerName}; ${failed} could not move (${result.failed[0]?.message}).` : `Moved ${pluralize(result.done, "project")} to ${ownerName}.`, failed > 0 ? "warning" : "success");
+          showToast(failed > 0 ? `Moved ${pluralize(result.done, "library", "libraries")} to ${ownerName}; ${failed} could not move (${result.failed[0]?.message}).` : `Moved ${pluralize(result.done, "library", "libraries")} to ${ownerName}.`, failed > 0 ? "warning" : "success");
         }}
       />
       <ConfirmDialog
         open={bulkDeleting}
-        title={`Delete ${pluralize(pickedProjects.length, "project")}?`}
+        title={`Delete ${pluralize(pickedProjects.length, "library", "libraries")}?`}
         message={`This permanently deletes ${pickedProjects.slice(0, 4).map((project) => `“${project.name}”`).join(", ")}${pickedProjects.length > 4 ? ` and ${pickedProjects.length - 4} more` : ""} with their icons, folders and history. This cannot be undone.`}
-        confirmLabel="Delete Projects"
+        confirmLabel="Delete Libraries"
         destructive
         onClose={() => setBulkDeleting(false)}
         onConfirm={async () => {
           const result = await bulkDeleteProjects(pickedProjects.map((project) => project.id));
           afterChange();
-          showToast(`Deleted ${pluralize(result.done, "project")}${result.failed.length > 0 ? `; ${result.failed.length} could not be deleted` : ""}.`, result.failed.length > 0 ? "warning" : "success");
+          showToast(`Deleted ${pluralize(result.done, "library", "libraries")}${result.failed.length > 0 ? `; ${result.failed.length} could not be deleted` : ""}.`, result.failed.length > 0 ? "warning" : "success");
         }}
       />
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete “${deleting?.name ?? ""}”?`}
-        message={`This permanently deletes the project with its ${pluralize(deleting?.iconCount ?? 0, "icon")}, folders and history. It belongs to ${deleting?.owner.displayName ?? "its owner"}. This cannot be undone.`}
-        confirmLabel="Delete Project"
+        message={`This permanently deletes the library with its ${pluralize(deleting?.iconCount ?? 0, "icon")}, folders and history. It belongs to ${deleting?.owner.displayName ?? "its owner"}. This cannot be undone.`}
+        confirmLabel="Delete Library"
         destructive
         onClose={() => setDeleting(null)}
         onConfirm={async () => {

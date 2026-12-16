@@ -85,6 +85,10 @@ function activitySummary(project: ProjectSnapshot, input: ActivityInput): string
       return `Imported project "${project.name}" with ${count} icon${count === 1 ? "" : "s"}`;
     case "transfer":
       return `Transferred project "${project.name}" to "${String(input.details?.newOwner ?? "another owner")}"`;
+    case "share":
+      return `Shared project "${project.name}" with ${count} ${count === 1 ? "person" : "people"}`;
+    case "unshare":
+      return `Removed ${count} ${count === 1 ? "person" : "people"} from project "${project.name}"`;
   }
 }
 

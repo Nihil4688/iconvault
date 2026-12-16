@@ -55,7 +55,7 @@ export default function FontHistory({ projectId, canEdit, version }: FontHistory
           Loading the history…
         </p>
       ) : list.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">{canEdit ? "Nothing yet. Save a font download as a version and it will appear here." : "No packages have been kept for this project yet."}</p>
+        <p className="mt-3 text-sm text-muted-foreground">{canEdit ? "Nothing yet. Save a font download as a version and it will appear here." : "No packages have been kept for this library yet."}</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {list.map((build) => (

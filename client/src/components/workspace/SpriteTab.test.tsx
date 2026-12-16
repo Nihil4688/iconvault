@@ -110,7 +110,7 @@ describe("building the sprite", () => {
     await screen.findByText("2 symbols");
     await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
     await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
-    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Library Root)" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitemradio", { name: /^UI/ }));
     await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "name", limit: 1000, page: 1, folderId: "ui", includeSubfolders: true }));
   });
@@ -124,7 +124,7 @@ describe("building the sprite", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
     await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
-    await userEvent.click(screen.getByRole("menuitemradio", { name: "Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Uncategorized (Library Root)" }));
 
     await waitFor(() =>
       expect(listIcons).toHaveBeenLastCalledWith("p1", {
@@ -138,7 +138,7 @@ describe("building the sprite", () => {
     expect(await screen.findByText("1 symbol")).toBeInTheDocument();
   });
 
-  it("fetches every page when the project has more than 1000 icons", async () => {
+  it("fetches every page when the library has more than 1000 icons", async () => {
     const first = Array.from({ length: 2 }, (_, i) => icon(`a${i}`));
     listIcons.mockResolvedValueOnce({ icons: first, total: 3, page: 1, limit: 1000 }).mockResolvedValueOnce({ icons: [icon("b0")], total: 3, page: 2, limit: 1000 });
     setup();
@@ -146,7 +146,7 @@ describe("building the sprite", () => {
     expect(listIcons).toHaveBeenNthCalledWith(2, "p1", { sort: "name", limit: 1000, page: 2 });
   });
 
-  it("says there is nothing to compile for an empty project", async () => {
+  it("says there is nothing to compile for an empty library", async () => {
     listIcons.mockResolvedValue(reply([]));
     setup();
     expect(await screen.findByText("There is nothing to compile yet.")).toBeInTheDocument();
@@ -187,7 +187,7 @@ describe("chosen icons", () => {
     listIcons.mockResolvedValue(reply(four()));
     setup({}, { iconIds: ["home"] });
     await screen.findByText("1 symbol");
-    await userEvent.click(screen.getByRole("radio", { name: /^Whole project/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /^Whole library/ }));
     expect(await screen.findByText("4 symbols")).toBeInTheDocument();
   });
 
@@ -195,7 +195,7 @@ describe("chosen icons", () => {
     setup({}, { iconIds: "nope" });
     expect(await screen.findByText("2 symbols")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Selected icons (0)" })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: /^Whole project/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^Whole library/ })).toBeChecked();
   });
 
   it("opens the checklist from Choose icons and builds with the new choice", async () => {
@@ -335,7 +335,7 @@ describe("the page layout and options", () => {
     expect(screen.getByRole("button", { name: "Download sprite ZIP" })).toBeEnabled();
   });
 
-  it("puts the actions into the project bar when there is one", async () => {
+  it("puts the actions into the library bar when there is one", async () => {
     const slot = document.createElement("div");
     document.body.appendChild(slot);
     setup({ actionsSlot: slot });
@@ -446,7 +446,7 @@ describe("the sprite build history", () => {
     await waitFor(() => expect(spritesApi.uploadSpriteBuild).toHaveBeenCalledTimes(1));
     const firstFingerprint = vi.mocked(spritesApi.uploadSpriteBuild).mock.calls[0]![2].fingerprint;
 
-    await userEvent.click(screen.getByRole("radio", { name: /^Whole project/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /^Whole library/ }));
     await userEvent.click(screen.getByRole("button", { name: /Download Sprite ZIP/i }));
     await waitFor(() => expect(spritesApi.uploadSpriteBuild).toHaveBeenCalledTimes(2));
 

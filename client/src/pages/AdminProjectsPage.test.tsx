@@ -28,7 +28,7 @@ function renderPage(path = "/admin/projects") {
           <Route path="/" element={<p>Dashboard</p>} />
           <Route path="/admin" element={<p>Users page</p>} />
           <Route path="/admin/projects" element={<AdminProjectsPage />} />
-          <Route path="/projects/:id" element={<p>Project page</p>} />
+          <Route path="/projects/:id" element={<p>Library page</p>} />
         </Routes>
         <Where />
       </ToastProvider>
@@ -48,7 +48,7 @@ beforeEach(() => {
   );
 });
 
-describe("Manage projects", () => {
+describe("Manage libraries", () => {
   it("sends anyone who is not an admin to the dashboard", async () => {
     auth.currentUser.role = "user";
     renderPage();
@@ -56,47 +56,47 @@ describe("Manage projects", () => {
     expect(listProjects).not.toHaveBeenCalled();
   });
 
-  it("lists every project with its owner, badges and counts, asking for all of them", async () => {
+  it("lists every library with its owner, badges and counts, asking for all of them", async () => {
     renderPage();
-    const table = await screen.findByRole("table", { name: "Projects" });
+    const table = await screen.findByRole("table", { name: "Libraries" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
     expect(within(rows[0] as HTMLElement).getByText("Ada Lovelace")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByText("ada@example.com")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByText("Private")).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("Draft")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("2 projects");
+    expect(screen.getByRole("status")).toHaveTextContent("2 libraries");
     expect(listProjects).toHaveBeenCalledWith({ status: "all", scope: "all", sort: "updated", page: 1, limit: 25 });
   });
 
   it("has a small breadcrumb back to the dashboard", async () => {
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
+    await screen.findByRole("table", { name: "Libraries" });
     await userEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Dashboard" }));
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/");
   });
 
-  it("shows the Users and Projects tabs with Projects current", async () => {
+  it("shows the Users and Libraries tabs with Libraries current", async () => {
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
+    await screen.findByRole("table", { name: "Libraries" });
     const nav = screen.getByRole("navigation", { name: "Administration sections" });
-    expect(within(nav).getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Libraries" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(within(nav).getByRole("link", { name: "Users" }));
     expect(await screen.findByText("Users page")).toBeInTheDocument();
   });
 
   it("searches, including by owner", async () => {
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search projects" }), "ada@example.com");
+    await screen.findByRole("table", { name: "Libraries" });
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search libraries" }), "ada@example.com");
     await waitFor(() => expect(listProjects).toHaveBeenLastCalledWith({ status: "all", scope: "all", sort: "updated", search: "ada@example.com", page: 1, limit: 25 }));
   });
 
   it("says when nothing matches", async () => {
     listProjects.mockResolvedValue(reply([]));
     renderPage();
-    expect(await screen.findByText("There are no projects.")).toBeInTheDocument();
+    expect(await screen.findByText("There are no libraries.")).toBeInTheDocument();
   });
 
   it("shows why the list could not load and tries again", async () => {
@@ -104,29 +104,29 @@ describe("Manage projects", () => {
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load.");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("table", { name: "Projects" })).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Libraries" })).toBeInTheDocument();
   });
 
-  it("opens a project", async () => {
+  it("opens a library", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("link", { name: "Open Feather" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1");
   });
 
-  it("asks first, then deletes a project and reloads", async () => {
+  it("asks first, then deletes a library and reloads", async () => {
     vi.mocked(projectsApi.deleteProject).mockResolvedValue({ deletedIcons: 7, deletedFolders: 0 });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Delete Feather" }));
     const dialog = screen.getByRole("dialog", { name: "Delete “Feather”?" });
     expect(dialog).toHaveTextContent("Ada Lovelace");
     expect(projectsApi.deleteProject).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete library" }));
     expect(projectsApi.deleteProject).toHaveBeenCalledWith("p1");
     expect(await screen.findByText("Deleted “Feather”.")).toBeInTheDocument();
     await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(2));
   });
 
-  it("opens the transfer dialog for a project", async () => {
+  it("opens the transfer dialog for a library", async () => {
     vi.mocked(adminApi.listUsers).mockResolvedValue({ users: [], total: 0, page: 1, limit: 100 });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Transfer Feather" }));
@@ -135,67 +135,67 @@ describe("Manage projects", () => {
 });
 
 describe("totals, owner filter and bulk actions", () => {
-  it("shows only project numbers: total, private, public, sprite, font and drafts", async () => {
+  it("shows only library numbers: total, private, public, sprite, font and drafts", async () => {
     renderPage();
-    const totals = await screen.findByRole("region", { name: "Project totals" });
-    expect(await within(totals).findByText("Sprite projects")).toBeInTheDocument();
-    expect([...totals.querySelectorAll("p.text-xs")].map((p) => p.textContent)).toEqual(["Projects", "Private", "Public", "Sprite projects", "Font projects", "Drafts"]);
+    const totals = await screen.findByRole("region", { name: "Library totals" });
+    expect(await within(totals).findByText("Sprite libraries")).toBeInTheDocument();
+    expect([...totals.querySelectorAll("p.text-xs")].map((p) => p.textContent)).toEqual(["Libraries", "Not Public", "Public", "Sprite libraries", "Font libraries", "Drafts"]);
     expect([...totals.querySelectorAll("p.text-xl")].map((p) => p.textContent)).toEqual(["7", "4", "3", "4", "3", "1"]);
     expect(screen.queryByRole("region", { name: "User totals" })).not.toBeInTheDocument();
   });
 
-  it("shows one owner's projects from the address, with a way back to everyone's", async () => {
+  it("shows one owner's libraries from the address, with a way back to everyone's", async () => {
     renderPage("/admin/projects?owner=u1");
     expect(await screen.findByText("Ada Lovelace", { selector: "span.font-semibold" })).toBeInTheDocument();
     expect(listProjects).toHaveBeenCalledWith({ status: "all", scope: "all", sort: "updated", owner: "u1", page: 1, limit: 25 });
-    await userEvent.click(screen.getByRole("button", { name: "Show every owner's projects" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show every owner's libraries" }));
     await waitFor(() => expect(listProjects).toHaveBeenLastCalledWith({ status: "all", scope: "all", sort: "updated", page: 1, limit: 25 }));
-    expect(screen.queryByRole("button", { name: "Show every owner's projects" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show every owner's libraries" })).not.toBeInTheDocument();
   });
 
-  it("ticks projects and shows how many are selected, with select all and clear", async () => {
+  it("ticks libraries and shows how many are selected, with select all and clear", async () => {
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
-    expect(screen.queryByRole("region", { name: "Selected projects" })).not.toBeInTheDocument();
+    await screen.findByRole("table", { name: "Libraries" });
+    expect(screen.queryByRole("region", { name: "Selected libraries" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Feather" }));
-    expect(within(screen.getByRole("region", { name: "Selected projects" })).getByText("1 project selected")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select all projects on this page" }));
-    expect(screen.getByText("2 projects selected")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Selected libraries" })).getByText("1 library selected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all libraries on this page" }));
+    expect(screen.getByText("2 libraries selected")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.queryByRole("region", { name: "Selected projects" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selected libraries" })).not.toBeInTheDocument();
   });
 
-  it("deletes the ticked projects after asking, and reloads the list and the totals", async () => {
+  it("deletes the ticked libraries after asking, and reloads the list and the totals", async () => {
     vi.mocked(adminApi.bulkDeleteProjects).mockResolvedValue({ requested: 2, done: 2, failed: [], deletedIcons: 9 });
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select all projects on this page" }));
+    await screen.findByRole("table", { name: "Libraries" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all libraries on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete 2 projects?" });
+    const dialog = screen.getByRole("dialog", { name: "Delete 2 libraries?" });
     expect(dialog).toHaveTextContent("“Feather”, “Old set”");
     expect(adminApi.bulkDeleteProjects).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete projects" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete libraries" }));
     expect(adminApi.bulkDeleteProjects).toHaveBeenCalledWith(["p1", "p2"]);
-    expect(await screen.findByText("Deleted 2 projects.")).toBeInTheDocument();
+    expect(await screen.findByText("Deleted 2 libraries.")).toBeInTheDocument();
     await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(adminApi.getAdminStats).toHaveBeenCalledTimes(2));
   });
 
-  it("transfers the ticked projects to one user and reports the ones that could not move", async () => {
+  it("transfers the ticked libraries to one user and reports the ones that could not move", async () => {
     vi.mocked(adminApi.listUsers).mockResolvedValue({ users: [{ id: "u9", displayName: "Grace", email: "grace@example.com", provider: "google", picture: null, createdAt: "2026-10-01T10:00:00.000Z", lastLoginAt: null, projectCount: 0, iconCount: 0, activeTokens: 0, isAdmin: false, isSelf: false }], total: 1, page: 1, limit: 100 });
-    vi.mocked(adminApi.bulkTransferProjects).mockResolvedValue({ requested: 2, done: 1, failed: [{ id: "p2", name: "Old set", message: "That user already owns this project." }] });
+    vi.mocked(adminApi.bulkTransferProjects).mockResolvedValue({ requested: 2, done: 1, failed: [{ id: "p2", name: "Old set", message: "That user already owns this library." }] });
     renderPage();
-    await screen.findByRole("table", { name: "Projects" });
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select all projects on this page" }));
+    await screen.findByRole("table", { name: "Libraries" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all libraries on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Transfer selected" }));
-    const dialog = await screen.findByRole("dialog", { name: "Transfer projects" });
+    const dialog = await screen.findByRole("dialog", { name: "Transfer libraries" });
     await within(dialog).findByRole("option", { name: "Grace (grace@example.com)" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Transfer" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Choose the new owner.");
     await userEvent.selectOptions(within(dialog).getByLabelText("New owner"), "u9");
     await userEvent.click(within(dialog).getByRole("button", { name: "Transfer" }));
     expect(adminApi.bulkTransferProjects).toHaveBeenCalledWith(["p1", "p2"], "u9");
-    expect(await screen.findByText(/Moved 1 project to Grace; 1 could not move \(That user already owns this project\.\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Moved 1 library to Grace; 1 could not move \(That user already owns this library\.\)/)).toBeInTheDocument();
   });
 });
 
@@ -209,22 +209,22 @@ describe("the Manage menu", () => {
     );
   }
 
-  it("lists Manage Projects and Manage Users with what each does", async () => {
+  it("lists Manage Libraries and Manage Users with what each does", async () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Manage" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
     const menu = screen.getByRole("menu", { name: "Admin tools" });
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Manage ProjectsView all projects, owners, transfer & delete",
-      "Manage UsersSee who signed in, their projects, and remove users",
+      "Manage ProjectsView all libraries, owners, transfer & delete",
+      "Manage UsersSee who signed in, their libraries, and remove users",
     ]);
   });
 
   it("goes to the chosen screen and closes", async () => {
     renderMenu();
     await userEvent.click(screen.getByRole("button", { name: "Manage" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /Manage Projects/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Manage Libraries/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/admin/projects");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Manage" }));
@@ -237,11 +237,11 @@ describe("the Manage menu", () => {
     const trigger = screen.getByRole("button", { name: "Manage" });
     trigger.focus();
     await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() => expect(screen.getByRole("menuitem", { name: /Manage Projects/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: /Manage Libraries/ })).toHaveFocus());
     await userEvent.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: /Manage Users/ })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
-    expect(screen.getByRole("menuitem", { name: /Manage Projects/ })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: /Manage Libraries/ })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();

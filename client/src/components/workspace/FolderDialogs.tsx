@@ -106,7 +106,7 @@ function MoveForm({ folder, folders, onClose, onSubmit }: { folder: FolderWithCo
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <FolderDropdownSelect label="Move Into" rootLabel="Project Root" value={parent} folders={destinations} onChange={setParent} error={error ?? undefined} />
+      <FolderDropdownSelect label="Move Into" rootLabel="Library Root" value={parent} folders={destinations} onChange={setParent} error={error ?? undefined} />
       <DialogFooter>
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel

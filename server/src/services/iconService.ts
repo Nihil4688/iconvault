@@ -3,6 +3,7 @@ import mongoose, { type HydratedDocument, type QueryFilter, type Types } from "m
 import { MongoBulkWriteError } from "mongodb";
 import { ConflictError, NotFoundError } from "../lib/errors.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
+import { visibleProjectsFilter } from "../lib/projectVisibility.js";
 import { nameFromFileName, slugify } from "../lib/slug.js";
 import type { UpdateIconInput } from "../lib/validation.js";
 import Icon, { type IconDoc } from "../models/Icon.js";
@@ -707,8 +708,7 @@ export async function listIcons(projectId: Id, options: ListIconsOptions) {
 
 // Search across every project the actor may see (own and public, not archived; all for admins), active icons only.
 export async function searchIcons(actor: SignedInActor, q: string, page: number, limit: number) {
-  const mine = new mongoose.Types.ObjectId(actor.id);
-  const visible = actor.isAdmin ? { isArchived: false } : { isArchived: false, $or: [{ ownerId: mine }, { visibility: "public" as const }] };
+  const visible = { isArchived: false, ...visibleProjectsFilter(actor) };
   const projects = await Project.find(visible).select({ name: 1, prefix: 1, color: 1, visibility: 1, purpose: 1 }).lean();
   const byId = new Map(projects.map((p) => [String(p._id), p]));
   const pattern = new RegExp(escapeRegExp(q), "i");

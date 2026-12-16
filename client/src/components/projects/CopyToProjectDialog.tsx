@@ -29,14 +29,14 @@ type CopyToProjectDialogProps = {
 
 export default function CopyToProjectDialog({ open, icon, onClose, onCopied }: CopyToProjectDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Copy to Project" description="Choose where to copy this icon.">
+    <Dialog open={open} onClose={onClose} title="Copy to Library" description="Choose where to copy this icon.">
       {icon && <CopyForm icon={icon} onClose={onClose} onCopied={onCopied} />}
     </Dialog>
   );
 }
 
 function CopyForm({ icon, onClose, onCopied }: { icon: IconSearchResult; onClose: () => void; onCopied: CopyToProjectDialogProps["onCopied"] }) {
-  const projects = useResource("copy-destinations", () => listProjects({ scope: "mine", status: "active", limit: 100 }));
+  const projects = useResource("copy-destinations", () => listProjects({ scope: "mine", status: "all", limit: 100 }));
   const editable = (projects.data?.projects ?? []).filter((p) => p.access.canEdit);
 
   const [chosen, setChosen] = useState("");
@@ -56,7 +56,7 @@ function CopyForm({ icon, onClose, onCopied }: { icon: IconSearchResult; onClose
     setError(null);
     try {
       const result = await copyIcons(projectId, { sourceProjectId: icon.projectId, iconIds: [icon.id], folderId: folderId || null, strategy });
-      onCopied(result, editable.find((p) => p.id === projectId)?.name ?? "the project");
+      onCopied(result, editable.find((p) => p.id === projectId)?.name ?? "the library");
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not copy the icon.");
@@ -84,7 +84,7 @@ function CopyForm({ icon, onClose, onCopied }: { icon: IconSearchResult; onClose
 
       {projects.loading && !projects.data ? (
         // Placeholders with the shape of the Project, Folder and duplicate fields, so the dialog does not jump when they arrive.
-        <div role="status" aria-busy="true" aria-label="Loading your projects" className="space-y-4">
+        <div role="status" aria-busy="true" aria-label="Loading your libraries" className="space-y-4">
           {[0, 1, 2].map((index) => (
             <div key={index}>
               <div className="skeleton-shimmer mb-1.5 h-5 w-24 rounded" />
@@ -93,16 +93,16 @@ function CopyForm({ icon, onClose, onCopied }: { icon: IconSearchResult; onClose
           ))}
         </div>
       ) : editable.length === 0 ? (
-        <p className="text-sm text-muted-foreground">You have no project you can add icons to yet. Create one first.</p>
+        <p className="text-sm text-muted-foreground">You have no library you can add icons to yet. Create one first.</p>
       ) : (
         <>
           <div>
             <label htmlFor="copy-to-project" className="mb-1.5 block text-sm font-medium text-foreground">
-              Project
+              Library
             </label>
             <DropdownSelect
               id="copy-to-project"
-              label="Project"
+              label="Library"
               value={projectId}
               options={editable.map((project) => ({ value: project.id, label: project.name }))}
               showSelectedCheck={false}
@@ -116,7 +116,7 @@ function CopyForm({ icon, onClose, onCopied }: { icon: IconSearchResult; onClose
               <span className="min-w-0 flex-1 truncate">{editable.find((project) => project.id === projectId)?.name}</span>
             </DropdownSelect>
           </div>
-          <FolderDropdownSelect id="copy-to-folder" label="Folder" rootLabel="Project Root" value={folderId} folders={folders.data?.folders ?? []} onChange={setFolderId} />
+          <FolderDropdownSelect id="copy-to-folder" label="Folder" rootLabel="Library Root" value={folderId} folders={folders.data?.folders ?? []} onChange={setFolderId} />
           <div>
             <label htmlFor="copy-to-strategy" className="mb-1.5 block text-sm font-medium text-foreground">
               If an Icon with That Name Exists
