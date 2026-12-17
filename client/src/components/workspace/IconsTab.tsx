@@ -70,6 +70,7 @@ export default function IconsTab() {
   const focusedIconIds = useRef(new Set<string>());
   const iconElements = useRef(new Map<string, HTMLElement>());
   const iconScrollContainer = useRef<HTMLDivElement>(null);
+  const [focusPending, setFocusPending] = useState(false);
   const newIconIds = storedNewIcons.key === newIconKey ? storedNewIcons.ids : readNewIconIds(newIconKey);
 
   // "Show more" only lasts while the filters stay the same.
@@ -143,13 +144,18 @@ export default function IconsTab() {
     const target = iconsToFocus[iconsToFocus.length - 1];
     focusedIconIds.current.delete(target.id);
     pendingFocusId.current = target.id;
+    setFocusPending(true);
     setSearchText("");
     const changesFolder = (selectedFolder !== "all" && currentFolderId !== target.folderId) || (openFolder && selectedFolder === "all");
     const focusFolder = changesFolder ? target.folderId ?? "root" : selectedFolder;
     const focusFilterKey = [project.id, focusFolder, "", sort].join("|");
-    const revealLimit = changesFolder || search || searchText.trim()
-      ? MAX_SHOWN
-      : Math.min(MAX_SHOWN, Math.max(limit, total + iconsToFocus.length));
+    const folderIconCount = target.folderId === null
+      ? folderList.uncategorizedCount
+      : folderList.folders.find((folder) => folder.id === target.folderId)?.iconCount;
+    const focusLimit = folderIconCount && folderIconCount > 0 ? folderIconCount : PAGE;
+    let revealLimit = Math.min(MAX_SHOWN, Math.max(limit, total + iconsToFocus.length));
+    if (changesFolder) revealLimit = Math.min(MAX_SHOWN, focusLimit);
+    else if (search || searchText.trim()) revealLimit = MAX_SHOWN;
     setLimitState({ key: focusFilterKey, value: revealLimit });
     if (changesFolder) {
       preserveNewBadgesForFolderChange.current = true;
@@ -170,10 +176,14 @@ export default function IconsTab() {
     const targetId = pendingFocusId.current;
     if (!targetId || icons.loading || searchText.trim() || search) return;
     const element = iconElements.current.get(targetId);
-    if (element && !focusedIconIds.current.has(targetId)) {
-      focusedIconIds.current.add(targetId);
-      element.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    if (element) {
+      if (!focusedIconIds.current.has(targetId)) {
+        focusedIconIds.current.add(targetId);
+        element.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      }
     }
+    pendingFocusId.current = null;
+    setFocusPending(false);
   }, [icons.loading, search, searchText, shown.length, total]);
 
   function setSelectedIcons(ids: string[]) {
@@ -324,7 +334,7 @@ export default function IconsTab() {
               Try Again
             </Button>
           </div>
-        ) : icons.loading && !icons.data ? (
+        ) : icons.loading && (!icons.data || focusPending) ? (
           <div role="status" aria-busy="true" aria-label="Loading Icons" className="flex min-h-0 flex-1 flex-col">
             <div aria-hidden="true" className="flex shrink-0 items-center justify-between py-2 pr-7">
               <div className="flex items-center gap-2">

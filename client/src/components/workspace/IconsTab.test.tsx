@@ -141,16 +141,22 @@ describe("showing icons", () => {
 
   it("opens and focuses the folder containing a replaced icon without marking it new", async () => {
     const replaced = makeIcon({ id: "replaced-icon", name: "Archive", slug: "archive", folderId: "archive" });
-    listIcons.mockImplementation(async (_projectId, params = {}) =>
-      params.folderId === "archive" ? reply([replaced]) : reply([]),
-    );
+    let resolveArchiveIcons!: (result: ReturnType<typeof reply>) => void;
+    listIcons.mockImplementation(async (_projectId, params = {}) => {
+      if (params.folderId === "archive") {
+        return new Promise((resolve) => {
+          resolveArchiveIcons = resolve;
+        });
+      }
+      return reply([]);
+    });
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
 
     const context = setup({
       selectedFolder: "ui",
       folderList: {
-        folders: [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "archive", name: "Archive" })],
+        folders: [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "archive", name: "Archive", iconCount: 1 })],
         uncategorizedCount: 0,
       },
     });
@@ -197,6 +203,14 @@ describe("showing icons", () => {
     await userEvent.click(within(confirm).getByRole("button", { name: "Yes, Replace" }));
 
     await waitFor(() => expect(context.selectFolder).toHaveBeenCalledWith("archive"));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", {
+      sort: "unicode",
+      limit: 1,
+      folderId: "archive",
+      includeSubfolders: false,
+    }));
+    expect(screen.getByRole("status", { name: "Loading Icons" })).toHaveAttribute("aria-busy", "true");
+    await act(async () => resolveArchiveIcons(reply([replaced])));
     expect(await screen.findByRole("button", { name: "Open Archive" })).toBeInTheDocument();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" }));
     expect(within(card("Archive")).queryByText("New")).not.toBeInTheDocument();

@@ -6,6 +6,13 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Speed up focus on replaced icons
+
+- **What changed:** Focus navigation now requests only the destination folder's icon count (up to the existing display cap) instead of always requesting 1,000 icons. A shimmer loading state appears during the jump until the replaced icon is ready.
+- **Why:** The user reported the navigation felt slow and asked for loading feedback.
+- **Main files:** `client/src/components/workspace/IconsTab.tsx`, `client/src/components/workspace/IconsTab.test.tsx`.
+- **Tested:** 2 focused upload/focus tests pass; client type-check and ESLint pass.
+
 ## 2026-12-17: Focus replaced icons in their existing folder
 
 - **What changed:** After an upload, copy, or paste replaces an existing icon, the Icons view switches to that icon's existing folder and scrolls it into view. Replaced icons are not marked as new; newly created icons in a mixed result still receive their New badge.
