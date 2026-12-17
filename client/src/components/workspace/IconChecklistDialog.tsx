@@ -19,6 +19,8 @@ import {
 import { formatBytes, pluralize } from "../../lib/format";
 import { MAX_FONT_ICONS } from "../../lib/fontLimits";
 import { loadAllIcons } from "../../lib/loadAllIcons";
+import { codepointSearchTerm } from "../../lib/codepoint";
+import { symbolId } from "../../lib/spriteBuild";
 import { Button } from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import DialogFooter from "../ui/DialogFooter";
@@ -31,6 +33,7 @@ type IconChecklistDialogProps = {
   open: boolean;
   mode: ChecklistMode;
   projectId: string;
+  projectPrefix: string;
   folders: FolderWithCount[];
   // The ids to tick at the start; null ticks every icon unless a folder is supplied.
   initialIds: string[] | null;
@@ -44,6 +47,7 @@ export default function IconChecklistDialog({
   open,
   mode,
   projectId,
+  projectPrefix,
   folders,
   initialIds,
   initialFolderId,
@@ -65,6 +69,7 @@ export default function IconChecklistDialog({
       <Loader
         mode={mode}
         projectId={projectId}
+        projectPrefix={projectPrefix}
         folders={folders}
         initialIds={initialIds}
         initialFolderId={initialFolderId}
@@ -108,6 +113,7 @@ type View = "all" | "selected";
 
 function Checklist({
   mode,
+  projectPrefix,
   folders,
   icons,
   initialIds,
@@ -173,6 +179,7 @@ function Checklist({
   // The icons that match the search, folder filter and view.
   const visible = useMemo(() => {
     const text = search.trim().toLowerCase();
+    const codepointText = codepointSearchTerm(search).toLowerCase();
     const inFolder =
       folderFilter === "all"
         ? null
@@ -187,11 +194,12 @@ function Checklist({
         (!inFolder || inFolder.has(icon.folderId)) &&
         (view === "all" || picked.has(icon.id)) &&
         (!text ||
-          `${icon.name} ${icon.slug} ${icon.tags.join(" ")}`
+          `${icon.name} ${icon.slug} ${mode === "sprite" ? symbolId(projectPrefix, icon.slug) : ""} ${icon.tags.join(" ")}`
             .toLowerCase()
-            .includes(text)),
+            .includes(text) ||
+          (mode === "font" && icon.codepoint?.toLowerCase().includes(codepointText))),
     );
-  }, [icons, folders, search, folderFilter, view, picked]);
+  }, [icons, folders, search, folderFilter, view, picked, mode, projectPrefix]);
 
   const flatIcons = useMemo(
     () =>
@@ -278,7 +286,9 @@ function Checklist({
       <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
         <div className="relative min-w-48 flex-1">
           <label htmlFor="checklist-search" className="sr-only">
-            Filter the Checklist by Icon Name or Tag
+            {mode === "font"
+              ? "Filter the Checklist by Icon Name, Tag or Unicode"
+              : "Filter the Checklist by Icon Name, Tag or ID"}
           </label>
           <Search
             aria-hidden="true"
@@ -289,7 +299,7 @@ function Checklist({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by Icon Name or Tag"
+            placeholder={mode === "font" ? "Search by Name, Tag or Unicode" : "Search by Name, Tag or ID"}
             autoComplete="off"
             className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-[#1555E0] focus-visible:shadow-[0_0_0_3px_rgba(21,85,224,0.2)]"
           />

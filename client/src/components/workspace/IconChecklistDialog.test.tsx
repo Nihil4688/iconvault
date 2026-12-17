@@ -20,7 +20,7 @@ const icons = [
 
 function setup(over: { mode?: ChecklistMode; initialIds?: string[] | null; initialFolderId?: string } = {}) {
   const props = { onClose: vi.fn(), onConfirm: vi.fn() };
-  render(<IconChecklistDialog open mode={over.mode ?? "sprite"} projectId="p1" folders={folders} initialIds={over.initialIds === undefined ? null : over.initialIds} initialFolderId={over.initialFolderId} {...props} />);
+  render(<IconChecklistDialog open mode={over.mode ?? "sprite"} projectId="p1" projectPrefix="fth" folders={folders} initialIds={over.initialIds === undefined ? null : over.initialIds} initialFolderId={over.initialFolderId} {...props} />);
   return props;
 }
 const dialog = () => screen.getByRole("dialog");
@@ -271,7 +271,7 @@ describe("finding and choosing", () => {
   it("filters by name or tag, and select all and deselect all apply to what is shown", async () => {
     setup();
     await ready();
-    await userEvent.type(within(dialog()).getByLabelText(/Filter the checklist by icon name or tag/i), "arrow");
+    await userEvent.type(within(dialog()).getByLabelText(/Filter the checklist by icon name, tag or id/i), "arrow");
     expect(within(dialog()).queryByRole("checkbox", { name: /Home/ })).not.toBeInTheDocument();
     expect(row(/Left/)).toBeInTheDocument();
     await userEvent.click(within(dialog()).getByRole("checkbox", { name: "Select all visible icons" }));
@@ -280,10 +280,29 @@ describe("finding and choosing", () => {
     expect(selectedCount(4)).toBeInTheDocument();
   });
 
+  it("finds a font icon by its Unicode codepoint", async () => {
+    const unicodeIcon = makeIcon({ id: "glyph", name: "Glyph", slug: "glyph", codepoint: "E04F" });
+    listIcons.mockResolvedValue({ icons: [unicodeIcon, makeIcon({ id: "other", name: "Other", slug: "other" })], total: 2, page: 1, limit: 1000 });
+    setup({ mode: "font" });
+    await ready();
+    await userEvent.type(within(dialog()).getByRole("searchbox"), "U+E04F");
+    expect(row(/Glyph/)).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("checkbox", { name: /Other/ })).not.toBeInTheDocument();
+  });
+
+  it("finds a sprite icon by its ID", async () => {
+    listIcons.mockResolvedValue({ icons: [makeIcon({ id: "home", name: "Home", slug: "home-icon" }), makeIcon({ id: "other", name: "Other", slug: "other-icon" })], total: 2, page: 1, limit: 1000 });
+    setup({ mode: "sprite" });
+    await ready();
+    await userEvent.type(within(dialog()).getByRole("searchbox"), "fth-home-icon");
+    expect(row(/Home/)).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("checkbox", { name: /Other/ })).not.toBeInTheDocument();
+  });
+
   it("says when nothing matches", async () => {
     setup();
     await ready();
-    await userEvent.type(within(dialog()).getByLabelText(/Filter the checklist by icon name or tag/i), "zzz");
+    await userEvent.type(within(dialog()).getByLabelText(/Filter the checklist by icon name, tag or id/i), "zzz");
     expect(within(dialog()).getByText("No icons match.")).toBeInTheDocument();
     expect(within(dialog()).getByRole("checkbox", { name: "Select all visible icons" })).toBeDisabled();
   });

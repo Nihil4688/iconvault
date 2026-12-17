@@ -119,7 +119,7 @@ export async function callMcpTool(req: Request, name: string, raw: unknown) {
       const project = await loadProject(actor, input.projectId, "view");
       const folder = input.folderId === undefined ? "all" : input.folderId === "root" ? "root" : parseObjectId(input.folderId, "folder id");
       const limit = input.includeSvg ? Math.min(input.limit ?? 100, 3) : input.limit ?? 100;
-      return result(await listIcons(project._id, { folder, includeSubfolders: false, search: input.search, tag: input.tag, trash: false, sort: "name", page: 1, limit, withSvg: input.includeSvg ?? false }));
+      return result(await listIcons(project._id, { folder, includeSubfolders: false, prefix: project.purpose === "sprite" ? project.prefix : undefined, search: input.search, tag: input.tag, trash: false, sort: "name", page: 1, limit, withSvg: input.includeSvg ?? false }));
     }
     case "get_icon": {
       const { iconId } = z.object({ iconId: z.string().min(1).max(100) }).strict().parse(args);

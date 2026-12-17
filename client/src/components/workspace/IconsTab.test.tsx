@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
 import * as fontsApi from "../../api/fonts";
 import * as iconsApi from "../../api/icons";
+import * as projectsApi from "../../api/projects";
 import { ToastProvider } from "../../context/ToastContext";
 import { WorkspaceContext, type WorkspaceContextValue } from "../../context/workspaceContext";
 import { useSelection } from "../../hooks/useSelection";
@@ -56,7 +57,7 @@ function setup(over: Partial<WorkspaceContextValue> = {}) {
     selection: undefined as unknown as WorkspaceContextValue["selection"],
   };
   const controllerRef: { current: { setBase: (next: WorkspaceContextValue) => void; selection: ReturnType<typeof useSelection> | null } | null } = { current: null };
-  render(
+  const rendered = render(
     <MemoryRouter initialEntries={["/projects/p1"]}>
       <ToastProvider>
         <StableWrapper initialBase={initialBase} controllerRef={controllerRef}>
@@ -74,7 +75,7 @@ function setup(over: Partial<WorkspaceContextValue> = {}) {
   };
   const selection = controllerRef.current?.selection;
   if (!selection) throw new Error("StableWrapper selection is not available");
-  return { ...fns, rerender, selection };
+  return { ...fns, rerender, selection, unmount: rendered.unmount };
 }
 
 const three = () => [makeIcon({ id: "a", name: "Alpha" }), makeIcon({ id: "b", name: "Beta" }), makeIcon({ id: "c", name: "Gamma", hasStroke: true })];
@@ -83,10 +84,60 @@ const card = (name: string) => screen.getByRole("button", { name: `Open ${name}`
 beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   listIcons.mockResolvedValue(reply(three()));
 });
 
 describe("showing icons", () => {
+  it("marks uploaded icons for this browser session and scrolls to the new Unicode-tail icon", async () => {
+    const existing = Array.from({ length: 200 }, (_, index) => makeIcon({ id: `existing-${index}`, name: `Existing ${index}`, codepoint: (0xe000 + index).toString(16).toUpperCase() }));
+    const added = makeIcon({ id: "new-icon", name: "New icon", codepoint: "F8FF" });
+    const allIcons = [...existing, added];
+    let uploaded = false;
+    listIcons.mockImplementation(async (_projectId, params = {}) => {
+      const currentIcons = uploaded ? allIcons : existing;
+      return reply(currentIcons.slice(0, params.limit ?? 200), currentIcons.length);
+    });
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+
+    const context = setup();
+    context.refreshIcons.mockImplementation(() => context.rerender({ iconsVersion: 1 }));
+    await screen.findByRole("button", { name: "Open Existing 0" });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(iconsApi.uploadIcons).mockImplementation(async () => {
+      uploaded = true;
+      return { created: [added], replaced: [], skipped: [], errors: [], foldersCreated: 0 };
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Upload Icons" }));
+    const fileInput = screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(fileInput, new File(["<svg/>"], "new.svg", { type: "image/svg+xml" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+
+    await waitFor(() => expect(iconsApi.uploadIcons).toHaveBeenCalledOnce());
+    expect(await screen.findByRole("status")).toHaveTextContent("Added 1 icon.");
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBe(JSON.stringify(["new-icon"]));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 201, sort: "unicode" })));
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).getByText("New")).toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" }));
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 201, sort: "unicode" }));
+
+    context.unmount();
+    listIcons.mockResolvedValue(reply(allIcons, allIcons.length));
+    const reopened = setup();
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).getByText("New")).toBeInTheDocument();
+    reopened.unmount();
+
+    window.sessionStorage.clear();
+    setup();
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).queryByText("New")).not.toBeInTheDocument();
+  });
+
   it("shows a loading state, then the icons with how many are shown", async () => {
     let finishLoading!: (result: ReturnType<typeof reply>) => void;
     listIcons.mockReturnValue(new Promise<ReturnType<typeof reply>>((resolve) => {
@@ -262,10 +313,11 @@ describe("showing icons", () => {
     expect(grid?.parentElement).toHaveClass("pt-1", "pl-1");
   });
 
-  it("asks for the newest first, 200 at a time, for the whole library", async () => {
+  it("asks for Unicode order, 200 at a time, for the whole library", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenCalledWith("p1", { sort: "newest", limit: 200 });
+    expect(listIcons).toHaveBeenCalledWith("p1", { sort: "unicode", limit: 200 });
+    expect(screen.getByTitle("Sort: Unicode (ascending)")).toBeInTheDocument();
   });
 
   it("asks for only the selected folder's icons", async () => {
@@ -273,13 +325,13 @@ describe("showing icons", () => {
     unmount();
     setup({ selectedFolder: "ui" });
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, folderId: "ui", includeSubfolders: false });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, folderId: "ui", includeSubfolders: false });
   });
 
   it("asks for uncategorized icons without subfolders", async () => {
     setup({ selectedFolder: "root" });
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, folderId: "root", includeSubfolders: false });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, folderId: "root", includeSubfolders: false });
   });
 
   it("customizes all icons without applying folder-specific appearances", async () => {
@@ -427,11 +479,28 @@ describe("empty states", () => {
     await screen.findByText("No icons yet.");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search icons" }), "zzz");
     expect(await screen.findByText("No icons match “zzz”.")).toBeInTheDocument();
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, search: "zzz" });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, search: "zzz" });
+  });
+
+  it("shows a project-specific search hint", async () => {
+    const { rerender } = setup();
+    expect(await screen.findByPlaceholderText("Search by Name, Tag or ID")).toBeInTheDocument();
+
+    rerender({ project: makeDetail({ id: "p1", purpose: "font" }) });
+    expect(await screen.findByPlaceholderText("Search by Name, Tag or Unicode")).toBeInTheDocument();
   });
 });
 
 describe("search, sort and view", () => {
+  it("sorts by descending Unicode and remembers the choice", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Open Alpha" });
+    await userEvent.click(screen.getByTitle("Sort: Unicode (ascending)"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Unicode (descending)" }));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ sort: "unicode-desc" })));
+    expect(window.localStorage.getItem("project:p1:iconSort")).toBe("unicode-desc");
+  });
+
   it("sorts on the server and remembers the choice", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -446,7 +515,8 @@ describe("search, sort and view", () => {
     await userEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("table", { name: "Icons" })).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Icons" });
-    expect(table.parentElement).toHaveClass("min-h-0", "flex-1", "overflow-auto");
+    expect(table.parentElement).toHaveClass("relative", "min-h-0", "max-h-full", "overflow-auto");
+    expect(table.parentElement).toHaveAttribute("data-testid", "icon-scroll-container");
     expect(table.parentElement?.parentElement).toHaveClass("min-h-0", "flex-1", "flex");
     expect(table.parentElement?.parentElement).not.toHaveClass("pb-24");
     expect(window.localStorage.getItem("project:p1:iconView")).toBe("list");
@@ -484,23 +554,59 @@ describe("search, sort and view", () => {
   });
 });
 
-describe("show more", () => {
-  it("asks for another 200 and keeps the selection", async () => {
+describe("automatic icon loading", () => {
+  it("loads the next batch near the bottom of the scroll area and keeps the selection", async () => {
     listIcons.mockResolvedValue(reply(three(), 450));
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
     expect(screen.queryByText(/^Showing \d+ of/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
-    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(screen.queryByRole("button", { name: "Show More" })).not.toBeInTheDocument();
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 200 }));
+
+    const scrollContainer = screen.getByTestId("icon-scroll-container");
+    Object.defineProperties(scrollContainer, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+    });
+    fireEvent.scroll(scrollContainer);
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 200 }));
+
+    Object.defineProperty(scrollContainer, "scrollTop", { configurable: true, writable: true, value: 700 });
+    fireEvent.scroll(scrollContainer);
+
     await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 400 })));
     expect(screen.getByRole("checkbox", { name: "Select Alpha" })).toBeChecked();
+  });
+
+  it("shows a retry action when an automatically loaded batch fails", async () => {
+    listIcons
+      .mockResolvedValueOnce(reply(three(), 450))
+      .mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValue(reply(three(), 450));
+    setup();
+    await screen.findByRole("button", { name: "Open Alpha" });
+
+    const scrollContainer = screen.getByTestId("icon-scroll-container");
+    Object.defineProperties(scrollContainer, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, value: 700 },
+    });
+    fireEvent.scroll(scrollContainer);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
+    await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 400 })));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("stops at the most the server returns and says how to narrow it down", async () => {
     listIcons.mockResolvedValue(reply(Array.from({ length: 1000 }, (_, i) => makeIcon({ id: `i${i}`, name: `N${i}` })), 1500));
     setup();
     await screen.findByRole("button", { name: "Open N0" });
-    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show More" })).not.toBeInTheDocument();
     expect(screen.getByText(/Only the first 1000 are shown/)).toBeInTheDocument();
   }, 60000);
 });
@@ -521,7 +627,7 @@ describe("selection", () => {
 
     expect(await screen.findByText("602 icons selected")).toBeInTheDocument();
     expect(listIcons).toHaveBeenLastCalledWith("p1", {
-      sort: "newest",
+      sort: "unicode",
       limit: 1000,
       folderId: "ui",
       includeSubfolders: false,
@@ -545,7 +651,7 @@ describe("selection", () => {
 
     expect(await screen.findByText("1101 icons selected")).toBeInTheDocument();
     expect(listIcons).toHaveBeenLastCalledWith("p1", {
-      sort: "newest",
+      sort: "unicode",
       limit: 1000,
       folderId: "ui",
       includeSubfolders: false,

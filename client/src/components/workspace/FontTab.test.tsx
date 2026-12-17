@@ -626,10 +626,13 @@ describe("the built font", () => {
     buildFont.mockResolvedValue(built({ codepoints: Array.from({ length: 12 }, (_, i) => ({ id: `i${i}`, name: `N${i}`, slug: `n${i}`, codepoint: (0xe001 + i).toString(16).toUpperCase(), className: `fth-n${i}`, isNew: false })), iconCount: 12 }));
     setup();
     await builtAutomatically();
-    await userEvent.type(await screen.findByLabelText("Filter characters"), "n11");
-    expect(screen.getAllByRole("button", { name: /^Copy class/ })).toHaveLength(1);
-    await userEvent.clear(screen.getByLabelText("Filter characters"));
-    await userEvent.type(screen.getByLabelText("Filter characters"), "zzz");
+    await screen.findByRole("table", { name: "Stable Unicode codepoints mapping" });
+    const filter = await screen.findByRole("searchbox", { name: /filter characters/i });
+    expect(filter).toHaveAttribute("placeholder", "Search by Unicode, icon name or class");
+    await userEvent.type(filter, "U+E00C");
+    expect(screen.getAllByRole("button", { name: /^Copy Class/ })).toHaveLength(1);
+    await userEvent.clear(filter);
+    await userEvent.type(filter, "zzz");
     expect(screen.getByText("No characters match “zzz”.")).toBeInTheDocument();
   });
 

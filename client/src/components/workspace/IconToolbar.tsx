@@ -7,11 +7,12 @@ import { ICON_COLORS, MAX_ICON_SIZE, MIN_EDITABLE_ICON_SIZE, clampIconSizeToRang
 import DropdownSelect from "../ui/DropdownSelect";
 import UploadButton from "./UploadButton";
 
-export type IconSort = "newest" | "oldest" | "name" | "name-desc" | "largest";
+export type IconSort = "unicode" | "unicode-desc" | "newest" | "oldest" | "name" | "name-desc" | "largest";
 export type IconView = "grid" | "list";
 
 type IconToolbarProps = {
   search: string;
+  searchPlaceholder?: string;
   onSearch: (value: string) => void;
   sort: IconSort;
   onSort: (sort: IconSort) => void;
@@ -28,9 +29,9 @@ type IconToolbarProps = {
   appearanceDisabled?: boolean;
 };
 
-const SORT_LABELS: Record<IconSort, string> = { newest: "Newest", oldest: "Oldest", name: "Name A–Z", "name-desc": "Name Z–A", largest: "Largest" };
+const SORT_LABELS: Record<IconSort, string> = { unicode: "Unicode (ascending)", "unicode-desc": "Unicode (descending)", newest: "Newest", oldest: "Oldest", name: "Name A–Z", "name-desc": "Name Z–A", largest: "Largest" };
 
-export default function IconToolbar({ search, onSearch, sort, onSort, view, onView, appearance, onAppearance, appearanceScope, actionsHost, canAdd, onUpload, disabled = false, appearanceDisabled = false }: IconToolbarProps) {
+export default function IconToolbar({ search, searchPlaceholder = "Search by Name or Tag", onSearch, sort, onSort, view, onView, appearance, onAppearance, appearanceScope, actionsHost, canAdd, onUpload, disabled = false, appearanceDisabled = false }: IconToolbarProps) {
   // The size shows as plain text until the user clicks it; then it becomes an editable field that keeps the raw
   // text while typing and only commits a clamped value on blur or Enter.
   const [sizeText, setSizeText] = useState(String(appearance.size));
@@ -74,7 +75,7 @@ export default function IconToolbar({ search, onSearch, sort, onSort, view, onVi
             type="search"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
-            placeholder="Search by Name or Tag"
+            placeholder={searchPlaceholder}
             autoComplete="off"
             className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-[#1555E0] focus:shadow-[0_0_0_3px_rgba(21,85,224,0.2)] focus:outline-none"
           />

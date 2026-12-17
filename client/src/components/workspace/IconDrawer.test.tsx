@@ -126,6 +126,47 @@ describe("details", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Stroke, Gradient");
   });
 
+  it("replaces only the icon artwork from an SVG file", async () => {
+    const replacementSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>';
+    vi.mocked(iconsApi.getIcon).mockResolvedValueOnce(detail()).mockResolvedValueOnce(detail({ svg: replacementSvg }));
+    vi.mocked(iconsApi.updateIcon).mockResolvedValue({ ...makeIcon({ name: "Arrow Left", codepoint: "E001" }), svg: replacementSvg });
+    const { onChanged } = setup();
+    await ready();
+
+    expect(within(screen.getByRole("region", { name: "Preview" })).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    await userEvent.upload(screen.getByLabelText("Replace icon SVG"), new File([replacementSvg], "redesigned.svg", { type: "image/svg+xml" }));
+
+    expect(iconsApi.updateIcon).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const preview = screen.getByRole("img", { name: "Arrow Left at 40 Pixels" });
+      expect(preview.querySelector("circle")).toHaveAttribute("cx", "12");
+      expect(preview.querySelector("path")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("Replacement SVG selected. Click Save Changes to apply it.")).not.toBeInTheDocument();
+    const saveButton = await screen.findByRole("button", { name: "Save Changes" });
+    expect(saveButton).toBeEnabled();
+    await userEvent.click(saveButton);
+
+    expect(iconsApi.updateIcon).toHaveBeenCalledWith("ic1", { rawSvg: replacementSvg });
+    expect(iconsApi.updateIcon).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Arrow Left" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Font Codepoint")).toHaveValue("E001");
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("rejects a replacement file that is not an SVG", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    setup();
+    await ready();
+
+    await user.upload(screen.getByLabelText("Replace icon SVG"), new File(["not svg"], "image.png", { type: "image/png" }));
+
+    expect(await screen.findByText("Choose an SVG file ending in .svg.")).toBeInTheDocument();
+    expect(iconsApi.updateIcon).not.toHaveBeenCalled();
+  });
+
   it("starts with the saved values and cannot save until something changes", async () => {
     setup();
     await ready();
@@ -198,6 +239,8 @@ describe("details", () => {
     expect(screen.getByLabelText("Name")).toBeDisabled();
     expect(screen.getByLabelText("Tags")).toBeDisabled();
     expect(screen.getByLabelText("Font Codepoint")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Replace icon SVG")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Folder: UI" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save Changes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Optimize" })).not.toBeInTheDocument();

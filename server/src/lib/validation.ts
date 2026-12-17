@@ -177,7 +177,7 @@ export const listIconsQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   tag: z.string().trim().max(40).optional(),
   trash: textBool.default(false),
-  sort: z.enum(["newest", "oldest", "name", "name-desc", "largest", "deleted"]).default("newest"),
+  sort: z.enum(["unicode", "unicode-desc", "newest", "oldest", "name", "name-desc", "largest", "deleted"]).default("newest"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(1000).default(200),
   svg: textBool.default(true),
@@ -194,12 +194,14 @@ const uploadFieldsSchema = z.object({
   strategy: strategy.default("rename"),
   optimize: flexibleBool.default(true),
   tags: tags.default([]),
+  codepoints: z.array(codepointSchema.nullable()).max(200).optional(),
 });
 
 // Multipart forms send everything as text, so `tags` may be a JSON array or a comma-separated list, and an empty folderId means the project root.
 export function parseUploadFields(body: Record<string, unknown> | undefined) {
   const raw = body ?? {};
   let tagList: unknown = raw.tags;
+  let codepoints: unknown = raw.codepoints;
   if (typeof raw.tags === "string") {
     const text = raw.tags.trim();
     if (text.startsWith("[")) {
@@ -212,11 +214,19 @@ export function parseUploadFields(body: Record<string, unknown> | undefined) {
       tagList = text === "" ? [] : text.split(",");
     }
   }
+  if (typeof raw.codepoints === "string") {
+    try {
+      codepoints = JSON.parse(raw.codepoints);
+    } catch {
+      throw new z.ZodError([{ code: "custom", path: ["codepoints"], message: "must be a JSON array", input: raw.codepoints }]);
+    }
+  }
   return uploadFieldsSchema.parse({
     folderId: raw.folderId === "" || raw.folderId === "root" ? null : raw.folderId,
     strategy: raw.strategy,
     optimize: raw.optimize,
     tags: tagList,
+    codepoints,
   });
 }
 

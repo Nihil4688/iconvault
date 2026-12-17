@@ -9,6 +9,7 @@ import { useLocation } from "react-router-dom";
 import { useWorkspace } from "../../context/workspaceContext";
 import { useResource } from "../../hooks/useResource";
 import { copyText } from "../../lib/clipboard";
+import { codepointSearchTerm } from "../../lib/codepoint";
 import { clearCachedBuild, peekCachedBuild } from "../../lib/fontBuildCache";
 import { embeddedFontCss } from "../../lib/fontCss";
 import { fontAutoBuild } from "../../lib/fontAutoBuild";
@@ -240,7 +241,9 @@ export default function FontTab() {
 
   const toggleFormat = (format: FontFormat) => setFormats((current) => (current.includes(format) ? current.filter((f) => f !== format) : [...current, format]));
   const built = result?.build;
-  const shown = built ? built.codepoints.filter((glyph) => `${glyph.name} ${glyph.className} ${glyph.codepoint}`.toLowerCase().includes(filter.trim().toLowerCase())) : [];
+  const filterText = filter.trim().toLowerCase();
+  const codepointText = codepointSearchTerm(filter).toLowerCase();
+  const shown = built ? built.codepoints.filter((glyph) => `${glyph.name} ${glyph.className} ${glyph.codepoint}`.toLowerCase().includes(filterText) || glyph.codepoint.toLowerCase().includes(codepointText)) : [];
   // How many icons the current choice covers, for the sentence in the Icons group.
   const folderNode = folderOptions.find((folder) => folder.id === folderChoice);
   const inScope = scopeKind === "selected" ? (chosen?.length ?? 0) : scopeKind === "all" ? project.iconCount : folderChoice === "root" ? folderList.uncategorizedCount : folderNode ? totalIconCount(folderNode) : 0;
@@ -571,7 +574,7 @@ export default function FontTab() {
                   <input
                     type="search"
                     aria-label="Filter Characters"
-                    placeholder="Search"
+                    placeholder="Search by Unicode, icon name or class"
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
                     className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-[#1555E0] focus:shadow-[0_0_0_3px_rgba(21,85,224,0.2)] focus:outline-none"
@@ -619,6 +622,7 @@ export default function FontTab() {
         open={choosing}
         mode="font"
         projectId={project.id}
+        projectPrefix={project.prefix}
         folders={folderList.folders}
         initialIds={
           scopeKind === "selected" ? chosen : scopeKind === "folder" ? [] : null

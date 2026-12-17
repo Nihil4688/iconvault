@@ -75,7 +75,7 @@ describe("IconList", () => {
   const icons = [makeIcon({ id: "i1", name: "Left", slug: "arrow-left", folderId: "ar", tags: ["nav", "arrow"], byteSize: 300, hasStroke: true, hasText: true }), makeIcon({ id: "i2", name: "Plain", slug: "plain", folderId: null, hasGradient: true })];
 
   function setup() {
-    const props = { icons, folders, purpose: "sprite" as const, idPrefix: "test-prefix", isSelected: (id: string) => id === "i2", surface: "theme" as const, appearanceForFolder: () => DEFAULT_APPEARANCE, canDrag: true, dragIds: (id: string) => [id], onToggle: vi.fn(), onOpen: vi.fn() };
+    const props = { icons, folders, purpose: "sprite" as const, idPrefix: "test-prefix", isNew: (id: string) => id === "i2", onIconElement: vi.fn(), isSelected: (id: string) => id === "i2", surface: "theme" as const, appearanceForFolder: () => DEFAULT_APPEARANCE, canDrag: true, dragIds: (id: string) => [id], onToggle: vi.fn(), onOpen: vi.fn(), scrollContainerRef: null, onScroll: vi.fn(), pagination: null };
     render(<IconList {...props} />);
     return props;
   }
@@ -101,6 +101,7 @@ describe("IconList", () => {
     expect(row).toHaveTextContent("Text");
     const plain = screen.getByRole("button", { name: "Plain" }).closest("tr") as HTMLElement;
     expect(within(plain).getByText("Library root")).toBeInTheDocument();
+    expect(within(plain).getByText("New")).toBeInTheDocument();
     expect(plain).not.toHaveTextContent("Gradient");
   });
 
@@ -212,6 +213,13 @@ describe("IconToolbar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sort by: Newest" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Largest" }));
     expect(onSort).toHaveBeenCalledWith("largest");
+  });
+
+  it("offers Unicode descending as a sort option", async () => {
+    const { onSort } = setup();
+    await userEvent.click(screen.getByTitle("Sort: Newest"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Unicode (descending)" }));
+    expect(onSort).toHaveBeenCalledWith("unicode-desc");
   });
 
   it("omits the shared chevron from the icon-only sort trigger", () => {

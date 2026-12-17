@@ -6,6 +6,17 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Merged main into share-module
+
+- **Branch:** `share-module`
+- **What came in from `main`:** 10 commits by Nihilsuresh (pull request #86): icons sorted by Unicode (now the default, ascending, with descending as a choice), search by Unicode and icon ID, a "New" badge on fresh uploads, trash codepoint fixes, reading Unicode when replacing an icon or reading a metrop file, and auto scrolling instead of "Show more".
+- **Conflicts and how they were resolved (as the user asked):**
+  - `client/src/pages/DashboardPage.tsx` and its test: kept ours. `main` only changed the old home screen (search hint "Search projects, icons, Unicode or IDs", and hid its Create group button).
+  - `client/src/components/workspace/IconViews.test.tsx`: kept our wording "Library root" and `main`'s new check for the "New" badge.
+  - `client/src/components/workspace/IconsTab.test.tsx`: icon sorting, so the user was asked first and chose `main`'s Unicode order. Only the test title clashed; the sorting code merged without conflict.
+- **Tested:** type checks pass; 192 server unit tests and 16 sharing database tests pass; client tests: 243 fail against 247 on `share-module` before, none of them new. The icon database tests have the same 3 failures as before the merge.
+- **Committed:** yes, on `share-module`.
+
 ## 2026-12-17: Library cards show the description, not the count
 
 - **Branch:** `share-module`

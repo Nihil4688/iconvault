@@ -2,6 +2,7 @@
 import mongoose, { type HydratedDocument, type QueryFilter, type Types } from "mongoose";
 import { MongoBulkWriteError } from "mongodb";
 import { ConflictError, NotFoundError } from "../lib/errors.js";
+import { codepointSearchTerm } from "../lib/codepoint.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
 import { visibleProjectsFilter } from "../lib/projectVisibility.js";
 import { nameFromFileName, slugify } from "../lib/slug.js";
@@ -101,8 +102,17 @@ export type ImportOutcome =
   | { status: "replaced"; icon: IconDocument }
   | { status: "skipped"; name: string; reason: string };
 
-export type ImportInput = { name: string; raw: string | Buffer; folderId: Id | null; tags: string[] };
+export type ImportInput = { name: string; raw: string | Buffer; folderId: Id | null; tags: string[]; codepoint?: string | null };
 export type ImportOptions = { strategy: Strategy; optimize: boolean; multipass?: boolean };
+
+async function assertCodepointAvailable(projectId: Id, codepoint: string, exceptIconId?: Id): Promise<void> {
+  const clash = await Icon.findOne({
+    projectId,
+    codepoint,
+    ...(exceptIconId ? { _id: { $ne: exceptIconId } } : {}),
+  }).select({ name: 1 }).lean();
+  if (clash) throw new ConflictError(`Codepoint ${codepoint} is already used by "${clash.name}".`);
+}
 
 // Adds one SVG to a project. Throws BadRequestError when the markup is unusable. What happens when an active icon already has the same slug depends on the strategy.
 export async function importSvg(projectId: Id, input: ImportInput, options: ImportOptions): Promise<ImportOutcome> {
@@ -126,7 +136,12 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     }
 
     if (existing && options.strategy === "replace") {
-      if (!existing.codepoint) existing.codepoint = await allocateNextCodepoint(projectId);
+      if (input.codepoint) {
+        await assertCodepointAvailable(projectId, input.codepoint, existing._id);
+        existing.codepoint = input.codepoint;
+      } else if (!existing.codepoint) {
+        existing.codepoint = await allocateNextCodepoint(projectId);
+      }
       if (existing.svg !== prepared.svg) {
         await saveVersion(existing);
         applyPrepared(existing, prepared);
@@ -146,7 +161,8 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     try {
       const icon = await withProjectIconWriteLock(projectId, async () => {
         await assertIconRoom(projectId);
-        const codepoint = await allocateNextCodepoint(projectId);
+        const codepoint = input.codepoint ?? await allocateNextCodepoint(projectId);
+        if (input.codepoint) await assertCodepointAvailable(projectId, codepoint);
         return Icon.create({
           projectId,
           folderId: input.folderId,
@@ -176,7 +192,7 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
   throw new ConflictError("Could not pick a free id for that icon. Please try again.");
 }
 
-export type UploadFile = { originalname: string; mimetype: string; buffer: Buffer };
+export type UploadFile = { originalname: string; mimetype: string; buffer: Buffer; codepoint?: string | null };
 export type UploadSummary = {
   created: ReturnType<typeof serializeIcon>[];
   replaced: ReturnType<typeof serializeIcon>[];
@@ -185,7 +201,7 @@ export type UploadSummary = {
   foldersCreated: number;
 };
 
-type UploadEntry = { index: number; displayName: string; data: Buffer; folderId: Id | null };
+type UploadEntry = { index: number; displayName: string; data: Buffer; folderId: Id | null; codepoint?: string | null };
 type UploadEntryResult = ImportOutcome | { status: "error"; file: string; message: string };
 type PreparedUploadEntry = UploadEntry & { name: string; slug: string; prepared: PreparedSvg };
 
@@ -194,6 +210,8 @@ async function tryBulkImportUpload(
   entries: UploadEntry[],
   options: ImportOptions & { folderId: Id | null; tags: string[] },
 ): Promise<UploadSummary | null> {
+  if (entries.some((entry) => entry.codepoint)) return null;
+
   const summary: UploadSummary = { created: [], replaced: [], skipped: [], errors: [], foldersCreated: 0 };
   const preparedEntries: PreparedUploadEntry[] = [];
   const outcomes: (UploadEntryResult | undefined)[] = new Array(entries.length);
@@ -360,12 +378,12 @@ export async function importUpload(
   const folderState = { created: 0, cache: new Map<string, Id>() };
   const entries: UploadEntry[] = [];
   const groups = new Map<string, UploadEntry[]>();
-  const addEntry = (displayName: string, data: Buffer, folderId: Id | null) => {
+  const addEntry = (displayName: string, data: Buffer, folderId: Id | null, codepoint?: string | null) => {
     if (entries.length >= MAX_ICONS_PER_UPLOAD) {
       summary.errors.push({ file: displayName, message: `Only ${MAX_ICONS_PER_UPLOAD} icons can be added per upload.` });
       return;
     }
-    const entry = { index: entries.length, displayName, data, folderId };
+    const entry = { index: entries.length, displayName, data, folderId, ...(codepoint === undefined ? {} : { codepoint }) };
     entries.push(entry);
     const key = slugify(nameFromFileName(displayName));
     const group = groups.get(key) ?? [];
@@ -387,10 +405,15 @@ export async function importUpload(
         summary.errors.push({ file: file.originalname, message: err instanceof Error ? err.message : "Could not read this ZIP." });
       }
     } else if (lower.endsWith(".svg")) {
-      addEntry(file.originalname, file.buffer, options.folderId);
+      addEntry(file.originalname, file.buffer, options.folderId, file.codepoint);
     } else {
       summary.errors.push({ file: file.originalname, message: "Only .svg and .zip files can be uploaded." });
     }
+  }
+
+  const importedCodepoints = entries.flatMap((entry) => entry.codepoint ? [Number.parseInt(entry.codepoint, 16)] : []);
+  if (importedCodepoints.length > 0) {
+    await Project.updateOne({ _id: projectId }, { $max: { uploadCodepointHighWatermark: Math.max(...importedCodepoints) } });
   }
 
   if (entries.length > 0) {
@@ -412,7 +435,13 @@ export async function importUpload(
         try {
           const outcome = await importSvg(
             projectId,
-            { name: nameFromFileName(entry.displayName), raw: entry.data, folderId: entry.folderId, tags: options.tags },
+            {
+              name: nameFromFileName(entry.displayName),
+              raw: entry.data,
+              folderId: entry.folderId,
+              tags: options.tags,
+              ...(entry.codepoint === undefined ? {} : { codepoint: entry.codepoint }),
+            },
             { ...options, multipass: false },
           );
           groupOutcomes.push({ index: entry.index, outcome });
@@ -466,7 +495,7 @@ export async function updateIcon(icon: IconDocument, input: UpdateIconInput): Pr
 
   if (input.codepoint !== undefined) {
     if (input.codepoint !== null) {
-      const clash = await Icon.findOne({ projectId: icon.projectId, codepoint: input.codepoint, deletedAt: null, _id: { $ne: icon._id } }).select({ name: 1 }).lean();
+      const clash = await Icon.findOne({ projectId: icon.projectId, codepoint: input.codepoint, _id: { $ne: icon._id } }).select({ name: 1 }).lean();
       if (clash) throw new ConflictError(`Codepoint ${input.codepoint} is already used by "${clash.name}".`);
     }
     icon.codepoint = input.codepoint;
@@ -656,16 +685,19 @@ export async function copyIcons(
 export type ListIconsOptions = {
   folder: "all" | "root" | Id;
   includeSubfolders: boolean;
+  prefix?: string | undefined;
   search?: string | undefined;
   tag?: string | undefined;
   trash: boolean;
-  sort: "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
+  sort: "unicode" | "unicode-desc" | "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
   page: number;
   limit: number;
   withSvg: boolean;
 };
 
 const SORTS: Record<ListIconsOptions["sort"], Record<string, 1 | -1>> = {
+  unicode: { codepoint: 1, _id: 1 },
+  "unicode-desc": { codepoint: -1, _id: -1 },
   newest: { createdAt: -1, _id: -1 },
   oldest: { createdAt: 1, _id: 1 },
   name: { name: 1, _id: 1 },
@@ -689,7 +721,13 @@ export async function listIcons(projectId: Id, options: ListIconsOptions) {
   }
   if (options.search) {
     const pattern = new RegExp(escapeRegExp(options.search), "i");
-    filter.$or = [{ name: pattern }, { slug: pattern }, { tags: pattern }];
+    const codepointPattern = new RegExp(escapeRegExp(codepointSearchTerm(options.search)), "i");
+    const prefix = options.prefix?.trim();
+    const idSearch = prefix && options.search.toLowerCase().startsWith(`${prefix.toLowerCase()}-`)
+      ? options.search.slice(prefix.length + 1)
+      : options.search;
+    const idPattern = new RegExp(escapeRegExp(idSearch), "i");
+    filter.$or = [{ name: pattern }, { slug: idPattern }, { tags: pattern }, { codepoint: codepointPattern }];
   }
   if (options.tag) filter.tags = options.tag.toLowerCase();
 
@@ -712,10 +750,23 @@ export async function searchIcons(actor: SignedInActor, q: string, page: number,
   const projects = await Project.find(visible).select({ name: 1, prefix: 1, color: 1, visibility: 1, purpose: 1 }).lean();
   const byId = new Map(projects.map((p) => [String(p._id), p]));
   const pattern = new RegExp(escapeRegExp(q), "i");
+  const codepointPattern = new RegExp(escapeRegExp(codepointSearchTerm(q)), "i");
+  const fontProjectIds = projects.filter((project) => project.purpose === "font").map((project) => project._id);
+  const searchFields: QueryFilter<IconDoc>[] = [{ name: pattern }, { slug: pattern }, { tags: pattern }];
+  if (fontProjectIds.length > 0) {
+    searchFields.push({ projectId: { $in: fontProjectIds }, codepoint: codepointPattern });
+  }
+  for (const project of projects) {
+    if (project.purpose !== "sprite") continue;
+    const prefix = project.prefix?.trim();
+    if (!prefix || !q.toLowerCase().startsWith(`${prefix.toLowerCase()}-`)) continue;
+    const idSearch = q.slice(prefix.length + 1);
+    if (idSearch) searchFields.push({ projectId: project._id, slug: new RegExp(escapeRegExp(idSearch), "i") });
+  }
   const filter: QueryFilter<IconDoc> = {
     projectId: { $in: projects.map((p) => p._id) },
     deletedAt: null,
-    $or: [{ name: pattern }, { slug: pattern }, { tags: pattern }],
+    $or: searchFields,
   };
   const [icons, total] = await Promise.all([
     Icon.find(filter).sort({ name: 1, _id: 1 }).collation({ locale: "en", strength: 2 }).skip((page - 1) * limit).limit(limit).lean(),

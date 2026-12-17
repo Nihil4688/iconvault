@@ -1,6 +1,10 @@
+import { isFontCodepoint } from "./codepoint";
+
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
-export function metropToFiles(text: string): File[] {
+export type MetropFile = File & { codepoint: string | null };
+
+export function metropToFiles(text: string): MetropFile[] {
   const document = new DOMParser().parseFromString(text, "application/xml");
   const root = document.documentElement;
   if (document.doctype || document.getElementsByTagName("parsererror").length > 0 || root.localName !== "IconProject") {
@@ -16,6 +20,10 @@ export function metropToFiles(text: string): File[] {
     if (!name || !data || !/^[Mm]/.test(data)) {
       throw new Error("The .metrop file does not contain valid icon data.");
     }
+    const rawCodepoint = icon.getAttribute("ASCIIValue")?.trim();
+    if (rawCodepoint && !isFontCodepoint(rawCodepoint)) {
+      throw new Error("The .metrop file contains an invalid icon codepoint.");
+    }
 
     const svgDocument = document.implementation.createDocument(SVG_NAMESPACE, "svg");
     const svg = svgDocument.documentElement;
@@ -27,6 +35,8 @@ export function metropToFiles(text: string): File[] {
     const fileName = name
       .replace(/[<>:"/\\|?*]/g, "-")
       .replace(/[. ]+$/, "") || `icon-${index + 1}`;
-    return new File([new XMLSerializer().serializeToString(svg)], `${fileName}.svg`, { type: "image/svg+xml" });
+    return Object.assign(new File([new XMLSerializer().serializeToString(svg)], `${fileName}.svg`, { type: "image/svg+xml" }), {
+      codepoint: rawCodepoint ? rawCodepoint.toUpperCase() : null,
+    });
   });
 }
