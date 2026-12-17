@@ -241,6 +241,37 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal(badStrategy.status, 400);
     });
 
+    it("preserves supplied codepoints and continues automatic allocation after them", async () => {
+      const p = await newProject("Imported codepoints");
+      const imported = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("agenda-date-range.svg", SVG()), file("unassigned.svg", SVG())], { codepoints: '["E009",null]' }));
+      assert.equal(imported.status, 201, JSON.stringify(imported.body));
+      assert.deepEqual(imported.body.created.map((icon: any) => icon.codepoint), ["E009", "E00A"]);
+
+      const duplicate = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("duplicate.svg", SVG())], { codepoints: '["E009"]' }));
+      assert.equal(duplicate.body.created.length, 0);
+      assert.match(duplicate.body.errors[0].message, /Codepoint E009 is already used/);
+
+      const next = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("next.svg", SVG())]));
+      assert.equal(next.body.created[0].codepoint, "E00B");
+    });
+
+    it("uses the supplied codepoint when replacing an icon", async () => {
+      const p = await newProject("Replaced imported codepoint");
+      await mk(p.id, "agenda-date-range");
+      const replaced = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("agenda-date-range.svg", SVG())], { strategy: "replace", codepoints: '["E009"]' }));
+
+      assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+      assert.equal(replaced.body.replaced[0].codepoint, "E009");
+    });
+
+    it("rejects malformed or mismatched uploaded codepoint lists", async () => {
+      const p = await newProject("Invalid codepoints");
+      const malformed = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("a.svg", SVG())], { codepoints: '["0041"]' }));
+      assert.equal(malformed.status, 400);
+      const mismatched = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("a.svg", SVG()), file("b.svg", SVG())], { codepoints: '["E001"]' }));
+      assert.equal(mismatched.status, 400);
+    });
+
     it("needs at least one file", async () => {
       const p = await newProject("Empty upload");
       assert.equal((await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([]))).status, 400);

@@ -123,11 +123,19 @@ router.post("/projects/:projectId/icons/upload", heavyLimit, upload.array("files
   const fields = parseUploadFields(req.body as Record<string, unknown> | undefined);
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
   if (files.length === 0) throw new BadRequestError('Attach at least one file in the "files" field.');
+  if (fields.codepoints && (fields.codepoints.length !== files.length || files.some((file) => !file.originalname.toLowerCase().endsWith(".svg")))) {
+    throw new BadRequestError("Provide one codepoint per uploaded SVG file.");
+  }
   const folderId = fields.folderId ? parseObjectId(fields.folderId, "folder id") : null;
   const optimize = typeof fields.optimize === "boolean" ? fields.optimize : fields.optimize === "true";
   const summary = await importUpload(
     project._id,
-    files.map((f) => ({ originalname: f.originalname, mimetype: f.mimetype, buffer: f.buffer })),
+    files.map((f, index) => ({
+      originalname: f.originalname,
+      mimetype: f.mimetype,
+      buffer: f.buffer,
+      ...(fields.codepoints ? { codepoint: fields.codepoints[index] } : {}),
+    })),
     { strategy: fields.strategy, optimize, folderId, tags: fields.tags },
   );
   const affectedEntityIds = summaryIconIds(summary);

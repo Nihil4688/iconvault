@@ -101,8 +101,18 @@ export type ImportOutcome =
   | { status: "replaced"; icon: IconDocument }
   | { status: "skipped"; name: string; reason: string };
 
-export type ImportInput = { name: string; raw: string | Buffer; folderId: Id | null; tags: string[] };
+export type ImportInput = { name: string; raw: string | Buffer; folderId: Id | null; tags: string[]; codepoint?: string | null };
 export type ImportOptions = { strategy: Strategy; optimize: boolean; multipass?: boolean };
+
+async function assertCodepointAvailable(projectId: Id, codepoint: string, exceptIconId?: Id): Promise<void> {
+  const clash = await Icon.findOne({
+    projectId,
+    codepoint,
+    deletedAt: null,
+    ...(exceptIconId ? { _id: { $ne: exceptIconId } } : {}),
+  }).select({ name: 1 }).lean();
+  if (clash) throw new ConflictError(`Codepoint ${codepoint} is already used by "${clash.name}".`);
+}
 
 // Adds one SVG to a project. Throws BadRequestError when the markup is unusable. What happens when an active icon already has the same slug depends on the strategy.
 export async function importSvg(projectId: Id, input: ImportInput, options: ImportOptions): Promise<ImportOutcome> {
@@ -126,7 +136,12 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     }
 
     if (existing && options.strategy === "replace") {
-      if (!existing.codepoint) existing.codepoint = await allocateNextCodepoint(projectId);
+      if (input.codepoint) {
+        await assertCodepointAvailable(projectId, input.codepoint, existing._id);
+        existing.codepoint = input.codepoint;
+      } else if (!existing.codepoint) {
+        existing.codepoint = await allocateNextCodepoint(projectId);
+      }
       if (existing.svg !== prepared.svg) {
         await saveVersion(existing);
         applyPrepared(existing, prepared);
@@ -146,7 +161,8 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     try {
       const icon = await withProjectIconWriteLock(projectId, async () => {
         await assertIconRoom(projectId);
-        const codepoint = await allocateNextCodepoint(projectId);
+        const codepoint = input.codepoint ?? await allocateNextCodepoint(projectId);
+        if (input.codepoint) await assertCodepointAvailable(projectId, codepoint);
         return Icon.create({
           projectId,
           folderId: input.folderId,
@@ -176,7 +192,7 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
   throw new ConflictError("Could not pick a free id for that icon. Please try again.");
 }
 
-export type UploadFile = { originalname: string; mimetype: string; buffer: Buffer };
+export type UploadFile = { originalname: string; mimetype: string; buffer: Buffer; codepoint?: string | null };
 export type UploadSummary = {
   created: ReturnType<typeof serializeIcon>[];
   replaced: ReturnType<typeof serializeIcon>[];
@@ -185,7 +201,7 @@ export type UploadSummary = {
   foldersCreated: number;
 };
 
-type UploadEntry = { index: number; displayName: string; data: Buffer; folderId: Id | null };
+type UploadEntry = { index: number; displayName: string; data: Buffer; folderId: Id | null; codepoint?: string | null };
 type UploadEntryResult = ImportOutcome | { status: "error"; file: string; message: string };
 type PreparedUploadEntry = UploadEntry & { name: string; slug: string; prepared: PreparedSvg };
 
@@ -194,6 +210,8 @@ async function tryBulkImportUpload(
   entries: UploadEntry[],
   options: ImportOptions & { folderId: Id | null; tags: string[] },
 ): Promise<UploadSummary | null> {
+  if (entries.some((entry) => entry.codepoint)) return null;
+
   const summary: UploadSummary = { created: [], replaced: [], skipped: [], errors: [], foldersCreated: 0 };
   const preparedEntries: PreparedUploadEntry[] = [];
   const outcomes: (UploadEntryResult | undefined)[] = new Array(entries.length);
@@ -360,12 +378,12 @@ export async function importUpload(
   const folderState = { created: 0, cache: new Map<string, Id>() };
   const entries: UploadEntry[] = [];
   const groups = new Map<string, UploadEntry[]>();
-  const addEntry = (displayName: string, data: Buffer, folderId: Id | null) => {
+  const addEntry = (displayName: string, data: Buffer, folderId: Id | null, codepoint?: string | null) => {
     if (entries.length >= MAX_ICONS_PER_UPLOAD) {
       summary.errors.push({ file: displayName, message: `Only ${MAX_ICONS_PER_UPLOAD} icons can be added per upload.` });
       return;
     }
-    const entry = { index: entries.length, displayName, data, folderId };
+    const entry = { index: entries.length, displayName, data, folderId, ...(codepoint === undefined ? {} : { codepoint }) };
     entries.push(entry);
     const key = slugify(nameFromFileName(displayName));
     const group = groups.get(key) ?? [];
@@ -387,10 +405,15 @@ export async function importUpload(
         summary.errors.push({ file: file.originalname, message: err instanceof Error ? err.message : "Could not read this ZIP." });
       }
     } else if (lower.endsWith(".svg")) {
-      addEntry(file.originalname, file.buffer, options.folderId);
+      addEntry(file.originalname, file.buffer, options.folderId, file.codepoint);
     } else {
       summary.errors.push({ file: file.originalname, message: "Only .svg and .zip files can be uploaded." });
     }
+  }
+
+  const importedCodepoints = entries.flatMap((entry) => entry.codepoint ? [Number.parseInt(entry.codepoint, 16)] : []);
+  if (importedCodepoints.length > 0) {
+    await Project.updateOne({ _id: projectId }, { $max: { uploadCodepointHighWatermark: Math.max(...importedCodepoints) } });
   }
 
   if (entries.length > 0) {
@@ -412,7 +435,13 @@ export async function importUpload(
         try {
           const outcome = await importSvg(
             projectId,
-            { name: nameFromFileName(entry.displayName), raw: entry.data, folderId: entry.folderId, tags: options.tags },
+            {
+              name: nameFromFileName(entry.displayName),
+              raw: entry.data,
+              folderId: entry.folderId,
+              tags: options.tags,
+              ...(entry.codepoint === undefined ? {} : { codepoint: entry.codepoint }),
+            },
             { ...options, multipass: false },
           );
           groupOutcomes.push({ index: entry.index, outcome });
