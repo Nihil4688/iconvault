@@ -149,6 +149,49 @@ describe("moving from one library to another", () => {
 });
 
 describe("header", () => {
+  it("clears new icon badges when switching folders", async () => {
+    const added = makeIcon({ id: "new-icon", name: "New icon" });
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify([added.id]));
+    vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [added], total: 1, page: 1, limit: 200 });
+    renderPage();
+
+    const icon = await screen.findByRole("button", { name: "Open New icon" });
+    expect(within(icon.closest("li")!).getByText("New")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Uncategorized/ }));
+
+    await waitFor(() => expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull());
+    expect(within(screen.getByRole("button", { name: "Open New icon" }).closest("li")!).queryByText("New")).not.toBeInTheDocument();
+  });
+
+  it("clears new icon badges when leaving the Icons tab", async () => {
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify(["new-icon"]));
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
+
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull();
+  });
+
+  it("opens the project's dashboard group from the back button", async () => {
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", groupId: "design" }));
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify(["new-icon"]));
+    const router = createMemoryRouter([
+      { path: "/dashboard", element: <><p>Dashboard</p><Where /></> },
+      { path: "/projects/:projectId/*", element: <><ProjectPage /><Where /></> },
+    ], { initialEntries: ["/dashboard?tab=mine&group=old-group", "/projects/p1"], initialIndex: 1 });
+    render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
+
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+    await userEvent.click(screen.getByRole("button", { name: "Back to dashboard" }));
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/dashboard?tab=mine&group=design");
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull();
+  });
+
   it("shows the AI icon for an MCP-created library", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "MCP Library", createdVia: "mcp" }));
     renderPage();

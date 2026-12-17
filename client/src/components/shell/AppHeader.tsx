@@ -1,7 +1,8 @@
 // Top bar for every screen: brand, an empty middle where a screen can place its breadcrumb, the Manage menu (admins only), the colour theme switch, and either a Sign in button or the user menu. It is fixed and 48px tall; pages leave that much room at the top.
 import { LayoutGrid } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { clearNewIconBadges } from "../../lib/newIconBadges";
 import ThemeToggle from "../ui/ThemeToggle";
 import ManageMenu from "./ManageMenu";
 import UserMenu from "./UserMenu";
@@ -15,11 +16,19 @@ type AppHeaderProps = {
 
 export default function AppHeader({ onSignIn, onSignOut, crumbRef }: AppHeaderProps) {
   const { currentUser } = useAuth();
+  const { pathname } = useLocation();
+  const projectId = pathname.match(/^\/projects\/([^/]+)/)?.[1];
 
   return (
     <header className="fixed inset-x-0 top-0 z-40 flex h-12 items-center justify-between border-b border-border bg-background px-3">
       <div className="flex min-w-0 items-center gap-3">
-        <Link to={currentUser ? "/dashboard" : "/"} className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <Link
+          to={currentUser ? "/dashboard" : "/"}
+          onClick={() => {
+            if (projectId) clearNewIconBadges(projectId);
+          }}
+          className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <LayoutGrid aria-hidden="true" className="h-4 w-4" />
           </span>

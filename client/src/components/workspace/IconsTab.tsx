@@ -1,7 +1,7 @@
 // The Icons section of a project: browse, search, sort, select, add (upload, paste, copy from another project), open an icon, and act on a selection (move, tag, optimize, download, move to the trash with an Undo). Everything that changes data refreshes the list, the folder counts and the project's totals.
 import { Layers, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { buildFont } from "../../api/fonts";
 import { batchDeleteIcons, batchMoveIcons, batchOptimizeIcons, batchRestoreIcons, batchTagIcons, downloadIcons, listIcons } from "../../api/icons";
 import type { IconItem, ListIconsParams, UploadSummary } from "../../api/types";
@@ -16,6 +16,7 @@ import { defaultFontOptions } from "../../lib/fontDefaults";
 import { loadPreviewFont, nextPreviewFamily } from "../../lib/fontPreview";
 import { pluralize, savingsPercent } from "../../lib/format";
 import { DEFAULT_APPEARANCE } from "../../lib/iconAppearance";
+import { clearNewIconBadges, newIconStorageKey, readNewIconIds, writeNewIconIds } from "../../lib/newIconBadges";
 import { SURFACES, type Surface } from "../../lib/previewSurface";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
 import { Button } from "../ui/Button";
@@ -39,31 +40,10 @@ const EMPTY_ICONS: IconItem[] = [];
 
 type Dialog = "add" | "move" | "tag" | "delete" | null;
 
-function newIconStorageKey(projectId: string): string {
-  return `project:${projectId}:newIconIds`;
-}
-
-function readNewIconIds(key: string): Set<string> {
-  try {
-    const stored: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? "[]");
-    return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function writeNewIconIds(key: string, ids: Set<string>) {
-  try {
-    if (ids.size === 0) window.sessionStorage.removeItem(key);
-    else window.sessionStorage.setItem(key, JSON.stringify([...ids]));
-  } catch {
-    // The markers still apply until this component is closed.
-  }
-}
-
 export default function IconsTab() {
   const { project, folderList, selectedFolder, selectionOrigin, selectFolder, setSelectionOrigin, refreshProject, refreshFolders, refreshIcons, iconsVersion, actionsSlot, selection } = useWorkspace();
   const { showToast } = useToast();
+  const { search: locationSearch } = useLocation();
   const navigate = useNavigate();
   const canEdit = project.access.canEdit;
 
@@ -79,15 +59,17 @@ export default function IconsTab() {
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
+  const folderRoute = new URLSearchParams(locationSearch).get("folder") ?? "all";
+  const newIconKey = newIconStorageKey(project.id);
   const [storedNewIcons, setStoredNewIcons] = useState(() => {
-    const key = newIconStorageKey(project.id);
-    return { key, ids: readNewIconIds(key) };
+    return { key: newIconKey, ids: readNewIconIds(newIconKey) };
   });
+  const previousFolderRoute = useRef(folderRoute);
+  const preserveNewBadgesForFolderChange = useRef(false);
   const pendingFocusId = useRef<string | null>(null);
   const focusedIconIds = useRef(new Set<string>());
   const iconElements = useRef(new Map<string, HTMLElement>());
   const iconScrollContainer = useRef<HTMLDivElement>(null);
-  const newIconKey = newIconStorageKey(project.id);
   const newIconIds = storedNewIcons.key === newIconKey ? storedNewIcons.ids : readNewIconIds(newIconKey);
 
   // "Show more" only lasts while the filters stay the same.
@@ -143,6 +125,18 @@ export default function IconsTab() {
     });
   }
 
+  useEffect(() => {
+    if (previousFolderRoute.current === folderRoute) return;
+    previousFolderRoute.current = folderRoute;
+    if (preserveNewBadgesForFolderChange.current) {
+      preserveNewBadgesForFolderChange.current = false;
+      return;
+    }
+    const ids = new Set<string>();
+    writeNewIconIds(newIconKey, ids);
+    setStoredNewIcons({ key: newIconKey, ids });
+  }, [folderRoute, newIconKey]);
+
   function focusNewIcons(iconsToFocus: IconItem[]) {
     if (iconsToFocus.length === 0) return;
     updateNewIconIds(iconsToFocus.map((icon) => icon.id));
@@ -157,6 +151,7 @@ export default function IconsTab() {
       : Math.min(MAX_SHOWN, Math.max(limit, total + iconsToFocus.length));
     setLimitState({ key: focusFilterKey, value: revealLimit });
     if (changesFolder) {
+      preserveNewBadgesForFolderChange.current = true;
       selectFolder(target.folderId ?? "root");
     }
   }
@@ -240,6 +235,7 @@ export default function IconsTab() {
     const iconIds = selection.ids;
     if (project.purpose !== "font") {
       selection.clear();
+      clearNewIconBadges(project.id);
       navigate(`/projects/${project.id}/sprite`, { state: { iconIds } });
       return;
     }
@@ -256,6 +252,7 @@ export default function IconsTab() {
         refreshIcons();
         refreshProject();
       }
+      clearNewIconBadges(project.id);
       navigate(`/projects/${project.id}/font`, { state: { iconIds, built: true } });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not build the font.", "error");
