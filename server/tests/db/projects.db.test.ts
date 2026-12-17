@@ -520,26 +520,21 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     });
 
     it("deleting a folder removes its subfolders and moves all their icons to the trash", async () => {
-      const p = await makeProject(owner.token, { name: "Deleting", purpose: "font" });
+      const p = await makeProject(owner.token, { name: "Deleting" });
       const mk = (name: string, parentId: string | null = null) => h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name, parentId });
       const a = await mk("A");
       const b = await mk("B", a.body.id);
       const keep = await mk("Keep");
-      const inA = await addIcon(p.id, "in-a", { folderId: a.body.id, codepoint: "E020" });
-      const inB = await addIcon(p.id, "in-b", { folderId: b.body.id, codepoint: "E021" });
-      const trashedInB = await addIcon(p.id, "trashed-in-b", { folderId: b.body.id, codepoint: "E022", deletedAt: new Date() });
-      await addIcon(p.id, "in-keep", { folderId: keep.body.id, codepoint: "E023" });
+      await addIcon(p.id, "in-a", { folderId: a.body.id });
+      await addIcon(p.id, "in-b", { folderId: b.body.id });
+      await addIcon(p.id, "trashed-in-b", { folderId: b.body.id, deletedAt: new Date() });
+      await addIcon(p.id, "in-keep", { folderId: keep.body.id });
       const r = await h.call(owner.token, "DELETE", `/api/folders/${a.body.id}`);
       assert.deepEqual(r.body, { deletedFolders: 2, movedIcons: 3 });
-      for (const icon of [inA, inB, trashedInB]) {
-        assert.equal((await Icon.findById(icon._id))?.codepoint, null);
-      }
       assert.equal(await Icon.countDocuments({ projectId: p.id }), 4, "no icon is deleted");
       assert.equal(await Icon.countDocuments({ projectId: p.id, deletedAt: null }), 1, "only the icon in the remaining folder stays active");
       assert.equal(await Icon.countDocuments({ projectId: p.id, deletedAt: { $ne: null } }), 3);
       assert.equal(await Icon.countDocuments({ projectId: p.id, folderId: null, deletedAt: { $ne: null } }), 3);
-      const restored = await h.call(owner.token, "POST", `/api/icons/${inA._id}/restore`);
-      assert.notEqual(restored.body.icon.codepoint, "E020");
       const left = await h.call(owner.token, "GET", `/api/projects/${p.id}/folders`);
       assert.deepEqual(left.body.folders.map((f: any) => f.name), ["Keep"]);
     });

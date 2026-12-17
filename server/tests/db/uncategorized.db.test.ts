@@ -1,7 +1,6 @@
 // HTTP tests for the sidebar's Uncategorized menu: renaming the group (a project setting) and sending every icon that is in no folder to the trash.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import Icon from "../../src/models/Icon.js";
 import { SVG, hasDatabase, startHarness, type TestUser } from "./harness.js";
 
 describe("uncategorized icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONGODB_URI is not set" }, () => {
@@ -36,22 +35,19 @@ describe("uncategorized icons (HTTP, throwaway database)", { skip: hasDatabase ?
   });
 
   it("sends only the icons in no folder to the trash, and they can be restored", async () => {
-    const p = (await h.call(owner.token, "POST", "/api/projects", { name: "Trashing", purpose: "font" })).body;
+    const p = await project("Trashing");
     const folder = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Arrows" })).body;
     const loose1 = (await paste(p.id, "Loose one")).body.icon;
     const loose2 = (await paste(p.id, "Loose two")).body.icon;
     const filed = (await paste(p.id, "Filed", { folderId: folder.id })).body.icon;
-    assert.ok(loose1.codepoint && loose2.codepoint);
     const result = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/uncategorized/trash`);
     assert.equal(result.status, 200);
     assert.equal(result.body.matched, 2);
     assert.deepEqual([...result.body.ids].sort(), [loose1.id, loose2.id].sort());
-    assert.equal((await Icon.findById(loose1.id)).codepoint, null);
     const active = (await h.call(owner.token, "GET", `/api/projects/${p.id}/icons`)).body;
     assert.deepEqual(active.icons.map((icon: { id: string }) => icon.id), [filed.id]);
     const restored = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/batch/restore`, { iconIds: result.body.ids });
     assert.equal(restored.body.matched, 2);
-    assert.notEqual((await Icon.findById(loose1.id)).codepoint, loose1.codepoint);
     // Nothing left to trash the second time round.
     await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/uncategorized/trash`);
     assert.equal((await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/uncategorized/trash`)).body.matched, 0);

@@ -115,7 +115,7 @@ export async function deleteFolder(folder: FolderDocument): Promise<{ deletedFol
   const ids = [folder._id, ...below];
   const moved = await Icon.updateMany(
     { projectId: folder.projectId, folderId: { $in: ids } },
-    [{ $set: { folderId: null, deletedAt: { $ifNull: ["$deletedAt", new Date()] }, codepoint: null } }],
+    [{ $set: { folderId: null, deletedAt: { $ifNull: ["$deletedAt", new Date()] } } }],
     { updatePipeline: true },
   );
   const removed = await Folder.deleteMany({ projectId: folder.projectId, _id: { $in: ids } });
