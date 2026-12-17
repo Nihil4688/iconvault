@@ -1,4 +1,5 @@
 // The table view of icons: select, preview, name (opens it), project-specific identifier and folder. Rows can be dragged onto folders like cards.
+import type { ReactNode, Ref } from "react";
 import type { FolderItem, IconItem, ProjectPurpose } from "../../api/types";
 import { setDraggedIcons } from "../../lib/dragIcons";
 import { cn } from "../../lib/cn";
@@ -25,12 +26,15 @@ type IconListProps = {
   dragIds: (id: string) => string[];
   onToggle: (id: string) => void;
   onOpen: (icon: IconItem) => void;
+  scrollContainerRef: Ref<HTMLDivElement>;
+  onScroll: () => void;
+  pagination: ReactNode;
 };
 
-export default function IconList({ icons, folders, purpose, idPrefix, isNew, onIconElement, isSelected, selectionDisabled = false, surface, appearanceForFolder, canDrag, dragIds, onToggle, onOpen }: IconListProps) {
+export default function IconList({ icons, folders, purpose, idPrefix, isNew, onIconElement, isSelected, selectionDisabled = false, surface, appearanceForFolder, canDrag, dragIds, onToggle, onOpen, scrollContainerRef, onScroll, pagination }: IconListProps) {
   return (
     // `relative` matters: the table holds visually hidden (absolutely positioned) text, which would otherwise escape this scroll box and widen the whole page on a phone.
-    <div className="relative min-h-0 max-h-full w-full flex-none overflow-auto rounded-xl border border-border mb-6">
+    <div ref={scrollContainerRef} data-testid="icon-scroll-container" onScroll={onScroll} className="relative min-h-0 max-h-full w-full flex-none overflow-auto rounded-xl border border-border mb-6">
       <table className="w-full min-w-xl text-left text-sm">
         <caption className="sr-only">Icons</caption>
         <thead className="bg-muted text-xs text-muted-foreground">
@@ -88,6 +92,7 @@ export default function IconList({ icons, folders, purpose, idPrefix, isNew, onI
           })}
         </tbody>
       </table>
+      {pagination}
     </div>
   );
 }

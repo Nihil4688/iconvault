@@ -515,7 +515,8 @@ describe("search, sort and view", () => {
     await userEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("table", { name: "Icons" })).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Icons" });
-    expect(table.parentElement).toHaveClass("min-h-0", "flex-1", "overflow-auto");
+    expect(table.parentElement).toHaveClass("relative", "min-h-0", "max-h-full", "overflow-auto");
+    expect(table.parentElement).toHaveAttribute("data-testid", "icon-scroll-container");
     expect(table.parentElement?.parentElement).toHaveClass("min-h-0", "flex-1", "flex");
     expect(table.parentElement?.parentElement).not.toHaveClass("pb-24");
     expect(window.localStorage.getItem("project:p1:iconView")).toBe("list");
@@ -553,23 +554,59 @@ describe("search, sort and view", () => {
   });
 });
 
-describe("show more", () => {
-  it("asks for another 200 and keeps the selection", async () => {
+describe("automatic icon loading", () => {
+  it("loads the next batch near the bottom of the scroll area and keeps the selection", async () => {
     listIcons.mockResolvedValue(reply(three(), 450));
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
     expect(screen.queryByText(/^Showing \d+ of/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
-    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(screen.queryByRole("button", { name: "Show More" })).not.toBeInTheDocument();
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 200 }));
+
+    const scrollContainer = screen.getByTestId("icon-scroll-container");
+    Object.defineProperties(scrollContainer, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+    });
+    fireEvent.scroll(scrollContainer);
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 200 }));
+
+    Object.defineProperty(scrollContainer, "scrollTop", { configurable: true, writable: true, value: 700 });
+    fireEvent.scroll(scrollContainer);
+
     await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 400 })));
     expect(screen.getByRole("checkbox", { name: "Select Alpha" })).toBeChecked();
+  });
+
+  it("shows a retry action when an automatically loaded batch fails", async () => {
+    listIcons
+      .mockResolvedValueOnce(reply(three(), 450))
+      .mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValue(reply(three(), 450));
+    setup();
+    await screen.findByRole("button", { name: "Open Alpha" });
+
+    const scrollContainer = screen.getByTestId("icon-scroll-container");
+    Object.defineProperties(scrollContainer, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, value: 700 },
+    });
+    fireEvent.scroll(scrollContainer);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
+    await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 400 })));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("stops at the most the server returns and says how to narrow it down", async () => {
     listIcons.mockResolvedValue(reply(Array.from({ length: 1000 }, (_, i) => makeIcon({ id: `i${i}`, name: `N${i}` })), 1500));
     setup();
     await screen.findByRole("button", { name: "Open N0" });
-    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show More" })).not.toBeInTheDocument();
     expect(screen.getByText(/Only the first 1000 are shown/)).toBeInTheDocument();
   }, 60000);
 });

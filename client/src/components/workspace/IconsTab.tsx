@@ -86,6 +86,7 @@ export default function IconsTab() {
   const pendingFocusId = useRef<string | null>(null);
   const focusedIconIds = useRef(new Set<string>());
   const iconElements = useRef(new Map<string, HTMLElement>());
+  const iconScrollContainer = useRef<HTMLDivElement>(null);
   const newIconKey = newIconStorageKey(project.id);
   const newIconIds = storedNewIcons.key === newIconKey ? storedNewIcons.ids : readNewIconIds(newIconKey);
 
@@ -103,6 +104,25 @@ export default function IconsTab() {
   const icons = useResource(`icons:${filterKey}:${limit}:${iconsVersion}`, () => listIcons(project.id, params));
   const shown = icons.data?.icons ?? EMPTY_ICONS;
   const total = icons.data?.total ?? 0;
+  const canLoadMore = total > shown.length && shown.length < MAX_SHOWN;
+  const pagination = total > shown.length && !canLoadMore ? (
+    <div className="mt-4 text-center">
+      <p className="text-sm text-muted-foreground">Only the first {MAX_SHOWN} are shown. Use search or folders to narrow it down.</p>
+    </div>
+  ) : null;
+
+  function loadMoreOnScroll() {
+    const container = iconScrollContainer.current;
+    if (!container || icons.loading || icons.error || !canLoadMore) return;
+    if (container.scrollHeight - container.scrollTop - container.clientHeight > PAGE) return;
+
+    setLimitState((current) => {
+      const currentLimit = current.key === filterKey ? current.value : PAGE;
+      if (currentLimit >= MAX_SHOWN) return current;
+      return { key: filterKey, value: Math.min(currentLimit + PAGE, MAX_SHOWN) };
+    });
+  }
+
   const selectionScopeKey = [project.id, selectedFolder, search, iconsVersion].join("|");
   const [allScopeIcons, setAllScopeIcons] = useState<{ key: string; ids: string[] } | null>(null);
   const selectionDisabled = selection.size > 0 && selectionOrigin != null && selectionOrigin !== "all" && selectedFolder === "all";
@@ -356,24 +376,24 @@ export default function IconsTab() {
                 <MoreMenu surface={surface} onSurface={setSurface} disabled={noIconsInScope} />
               </div>
             </div>
-            <div className={`min-h-0 flex-1 pr-3 ${view === "list" ? "flex flex-col" : "overflow-y-auto pb-24 pl-1 pr-3 pt-1"}`}>
-            {view === "grid" ? (
-              <ul className={`grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 ${icons.loading ? "opacity-60" : ""}`}>
-                {shown.map((icon) => (
-                  <IconCard key={icon.id} icon={icon} isNew={newIconIds.has(icon.id)} onElement={(element) => { if (element) iconElements.current.set(icon.id, element); else iconElements.current.delete(icon.id); }} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
-                ))}
-              </ul>
-            ) : (
-              <IconList icons={shown} folders={folderList.folders} purpose={project.purpose} idPrefix={project.prefix} isNew={(id) => newIconIds.has(id)} onIconElement={(id, element) => { if (element) iconElements.current.set(id, element); else iconElements.current.delete(id); }} isSelected={(id) => !selectionDisabled && selection.has(id)} selectionDisabled={selectionDisabled} surface={surface} appearanceForFolder={appearanceForFolder} canDrag={canEdit} dragIds={(id) => (selection.has(id) ? selection.ids : [id])} onToggle={toggleSelectedIcon} onOpen={(icon) => setOpenId(icon.id)} />
-            )}
-            {total > shown.length && (
-              <div className="mt-4 text-center">
-                {shown.length < MAX_SHOWN ? (
-                  <Button onClick={() => setLimitState({ key: filterKey, value: Math.min(limit + PAGE, MAX_SHOWN) })}>Show More</Button>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Only the first {MAX_SHOWN} are shown. Use search or folders to narrow it down.</p>
-                )}
+            {icons.error && icons.data && (
+              <div role="alert" className="mx-3 mb-2 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+                <p>{icons.error.message}</p>
+                <Button onClick={icons.reload}>Try Again</Button>
               </div>
+            )}
+            <div className={view === "list" ? "min-h-0 flex-1 pr-3 flex flex-col" : "min-h-0 flex-1"}>
+            {view === "grid" ? (
+              <div ref={iconScrollContainer} data-testid="icon-scroll-container" onScroll={loadMoreOnScroll} className="h-full overflow-y-auto pb-24 pl-1 pr-3 pt-1">
+                <ul className={`grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 ${icons.loading ? "opacity-60" : ""}`}>
+                  {shown.map((icon) => (
+                    <IconCard key={icon.id} icon={icon} isNew={newIconIds.has(icon.id)} onElement={(element) => { if (element) iconElements.current.set(icon.id, element); else iconElements.current.delete(icon.id); }} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
+                  ))}
+                </ul>
+                {pagination}
+              </div>
+            ) : (
+              <IconList icons={shown} folders={folderList.folders} purpose={project.purpose} idPrefix={project.prefix} isNew={(id) => newIconIds.has(id)} onIconElement={(id, element) => { if (element) iconElements.current.set(id, element); else iconElements.current.delete(id); }} isSelected={(id) => !selectionDisabled && selection.has(id)} selectionDisabled={selectionDisabled} surface={surface} appearanceForFolder={appearanceForFolder} canDrag={canEdit} dragIds={(id) => (selection.has(id) ? selection.ids : [id])} onToggle={toggleSelectedIcon} onOpen={(icon) => setOpenId(icon.id)} scrollContainerRef={iconScrollContainer} onScroll={loadMoreOnScroll} pagination={pagination} />
             )}
             </div>
           </div>
