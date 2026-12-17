@@ -103,7 +103,7 @@ describe("showing icons", () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
 
-    const context = setup();
+    const context = setup({ selectedFolder: "root" });
     context.refreshIcons.mockImplementation(() => context.rerender({ iconsVersion: 1 }));
     await screen.findByRole("button", { name: "Open Existing 0" });
     vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
@@ -321,12 +321,33 @@ describe("showing icons", () => {
     expect(screen.getByTitle("Sort: Unicode (ascending)")).toBeInTheDocument();
   });
 
+  it("shows all folder contents together without an upload action in All Icons", async () => {
+    listIcons.mockResolvedValue(reply([
+      makeIcon({ id: "uncategorized-icon", name: "Uncategorized icon", folderId: null }),
+      makeIcon({ id: "ui-icon", name: "UI icon", folderId: "ui" }),
+      makeIcon({ id: "assets-icon", name: "Assets icon", folderId: "assets" }),
+    ]));
+    setup({
+      folderList: {
+        folders: [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "assets", name: "Assets" })],
+        uncategorizedCount: 1,
+      },
+    });
+
+    for (const name of ["Uncategorized icon", "UI icon", "Assets icon"]) {
+      expect(await screen.findByRole("button", { name: `Open ${name}` })).toBeInTheDocument();
+    }
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200 });
+    expect(screen.queryByRole("button", { name: "Upload Icons" })).not.toBeInTheDocument();
+  });
+
   it("asks for only the selected folder's icons", async () => {
     const { unmount } = render(<span />);
     unmount();
     setup({ selectedFolder: "ui" });
     await screen.findByRole("button", { name: "Open Alpha" });
     expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, folderId: "ui", includeSubfolders: false });
+    expect(screen.getByRole("button", { name: "Upload Icons" })).toBeInTheDocument();
   });
 
   it("asks for uncategorized icons without subfolders", async () => {
@@ -384,25 +405,31 @@ describe("showing icons", () => {
 describe("empty states", () => {
   beforeEach(() => listIcons.mockResolvedValue(reply([])));
 
-  it("invites adding the first icons", async () => {
+  it("directs editors to a folder to upload when All Icons is empty", async () => {
     setup();
     expect(await screen.findByText("No icons yet.")).toBeInTheDocument();
-    const instructions = screen.getByText("Click Upload Icons to get started. Upload SVGs, sprite files, icon fonts, or ZIP packages, paste icon code, or import icons from another library.");
-    expect(instructions).toHaveClass("max-w-2xl");
-    expect(instructions.querySelector("br")).toBeInTheDocument();
-    await userEvent.click(screen.getAllByRole("button", { name: "Upload icons" })[1] as HTMLElement);
-    expect(screen.getByRole("dialog", { name: "Add icons" })).toBeInTheDocument();
+    expect(screen.getByText("Choose Uncategorized or a folder to upload icons.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload Icons" })).not.toBeInTheDocument();
   });
 
-  it("disables browsing controls when the library has no icons but keeps upload available", async () => {
-    setup({ project: makeDetail({ id: "p1", iconCount: 0 }) });
-    await screen.findByText("No icons yet.");
+  it("invites adding icons from Uncategorized", async () => {
+    setup({ selectedFolder: "root" });
+    expect(await screen.findByText("No uncategorized icons.")).toBeInTheDocument();
+    expect(screen.getByText("Upload icons to get started.")).toBeInTheDocument();
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    await userEvent.click(screen.getAllByRole("button", { name: "Upload Icons" })[1] as HTMLElement);
+    expect(screen.getByRole("dialog", { name: "Add Icons" })).toBeInTheDocument();
+  });
 
-    const controls = screen.getByRole("group", { name: "Icon browsing controls" });
+  it("disables browsing controls in an empty folder but keeps upload available", async () => {
+    setup({ project: makeDetail({ id: "p1", iconCount: 0 }), selectedFolder: "root" });
+    await screen.findByText("No uncategorized icons.");
+
+    const controls = screen.getByRole("group", { name: "Icon Browsing Controls" });
     for (const control of controls.querySelectorAll("button, input, select")) {
       expect(control).toBeDisabled();
     }
-    expect(screen.getAllByRole("button", { name: "Upload icons" })[0]).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: "Upload Icons" })[0]).toBeEnabled();
   });
 
   it("keeps browsing controls disabled while switching from empty all-icons to uncategorized", async () => {
@@ -420,7 +447,7 @@ describe("empty states", () => {
 
     await act(async () => rerender({ selectedFolder: "root" }));
     expect(resolveUncategorized).toBeDefined();
-    const controls = screen.getByRole("group", { name: "Icon browsing controls" });
+    const controls = screen.getByRole("group", { name: "Icon Browsing Controls" });
     const disabledWhileSwitching = Array.from(controls.querySelectorAll("button, input, select")).every((control) => control.matches(":disabled"));
 
     await act(async () => resolveUncategorized?.(reply([])));
@@ -438,7 +465,7 @@ describe("empty states", () => {
     expect(await screen.findByText("No uncategorized icons.")).toBeInTheDocument();
 
     act(() => rerender({ selectedFolder: "all" }));
-    const controls = screen.getByRole("group", { name: "Icon browsing controls" });
+    const controls = screen.getByRole("group", { name: "Icon Browsing Controls" });
     const disabledWhileSwitching = Array.from(controls.querySelectorAll("button, input, select")).every((control) => control.matches(":disabled"));
     expect(await screen.findByText("No icons yet.")).toBeInTheDocument();
 
@@ -463,11 +490,11 @@ describe("empty states", () => {
       folderList: { folders: [makeFolder({ id: "ui", name: "UI", iconCount: 0 })], uncategorizedCount: 0 },
     });
     expect(await screen.findByText("This folder is empty.")).toBeInTheDocument();
-    const controls = screen.getByRole("group", { name: "Icon browsing controls" });
+    const controls = screen.getByRole("group", { name: "Icon Browsing Controls" });
     for (const control of controls.querySelectorAll("button, input, select")) {
       expect(control).toBeDisabled();
     }
-    expect(screen.getAllByRole("button", { name: "Upload icons" })[0]).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: "Upload Icons" })[0]).toBeEnabled();
   });
 
   it("says no icons are uncategorized", async () => {

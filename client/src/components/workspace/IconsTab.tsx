@@ -300,7 +300,7 @@ export default function IconsTab() {
         onAppearance={setAppearance}
         appearanceScope={selectedFolder === "all" ? "all" : "folder"}
         actionsHost={actionsSlot}
-        canAdd={project.access.canAddIcons}
+        canAdd={project.access.canAddIcons && selectedFolder !== "all"}
         onUpload={() => setDialog("add")}
         disabled={noIconsInScope}
       />
@@ -342,8 +342,8 @@ export default function IconsTab() {
             <p className="mt-2 text-base font-semibold">
               {search ? `No icons match “${search}”.` : emptyProject ? "No icons yet." : selectedFolder === "root" ? "No uncategorized icons." : "This folder is empty."}
             </p>
-            <p className="mx-auto mt-1 text-sm text-muted-foreground">{search ? "Try a different search." : project.access.canAddIcons ? "Upload icons to get started." : "The owner has not added any here yet."}</p>
-            {!search && project.access.canAddIcons && (
+            <p className="mx-auto mt-1 text-sm text-muted-foreground">{search ? "Try a different search." : selectedFolder === "all" && project.access.canAddIcons ? "Choose Uncategorized or a folder to upload icons." : project.access.canAddIcons ? "Upload icons to get started." : "The owner has not added any here yet."}</p>
+            {!search && selectedFolder !== "all" && project.access.canAddIcons && (
               <Button variant="primary" className="mt-4" onClick={() => setDialog("add")}>
                 Upload Icons
               </Button>

@@ -6,6 +6,13 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Uploads only from icon folders
+
+- **What changed:** The Upload Icons action is hidden in All Icons and remains available from Uncategorized or a folder. The empty All Icons state directs editors to choose a folder to upload. All Icons continues to show the project-wide icon list, including Uncategorized and folder contents.
+- **Why:** Requested by the user.
+- **Main files:** `client/src/components/workspace/IconsTab.tsx`, `client/src/components/workspace/IconsTab.test.tsx`.
+- **Tested:** 8 focused IconsTab tests, client type-check and ESLint pass. The full IconsTab test file has 15 failures from existing assertions using outdated accessible-name casing; unrelated tests were not changed.
+
 ## 2026-12-17: Drag and drop for groups and libraries
 
 - **Branch:** `share-module`
