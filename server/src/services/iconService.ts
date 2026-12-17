@@ -108,7 +108,6 @@ async function assertCodepointAvailable(projectId: Id, codepoint: string, except
   const clash = await Icon.findOne({
     projectId,
     codepoint,
-    deletedAt: null,
     ...(exceptIconId ? { _id: { $ne: exceptIconId } } : {}),
   }).select({ name: 1 }).lean();
   if (clash) throw new ConflictError(`Codepoint ${codepoint} is already used by "${clash.name}".`);
@@ -495,7 +494,7 @@ export async function updateIcon(icon: IconDocument, input: UpdateIconInput): Pr
 
   if (input.codepoint !== undefined) {
     if (input.codepoint !== null) {
-      const clash = await Icon.findOne({ projectId: icon.projectId, codepoint: input.codepoint, deletedAt: null, _id: { $ne: icon._id } }).select({ name: 1 }).lean();
+      const clash = await Icon.findOne({ projectId: icon.projectId, codepoint: input.codepoint, _id: { $ne: icon._id } }).select({ name: 1 }).lean();
       if (clash) throw new ConflictError(`Codepoint ${input.codepoint} is already used by "${clash.name}".`);
     }
     icon.codepoint = input.codepoint;

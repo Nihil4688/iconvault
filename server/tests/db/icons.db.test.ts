@@ -523,16 +523,20 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.match(restored.body.adjusted[0], /id changed/);
     });
 
-    it("clears a codepoint that was taken while the icon was in the trash", async () => {
+    it("reserves a trashed icon's codepoint and restores it unchanged", async () => {
       const p = await newProject("Trash codepoints");
       const x = await mk(p.id, "X");
       const y = await mk(p.id, "Y");
       await h.call(owner.token, "PATCH", `/api/icons/${x.id}`, { codepoint: "E020" });
       await h.call(owner.token, "DELETE", `/api/icons/${x.id}`);
-      assert.equal((await h.call(owner.token, "PATCH", `/api/icons/${y.id}`, { codepoint: "E020" })).status, 200);
+      const reassignment = await h.call(owner.token, "PATCH", `/api/icons/${y.id}`, { codepoint: "E020" });
+      assert.equal(reassignment.status, 409);
+      const upload = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("other.svg", SVG())], { codepoints: '["E020"]' }));
+      assert.equal(upload.body.created.length, 0);
+      assert.match(upload.body.errors[0].message, /Codepoint E020 is already used/);
       const r = await h.call(owner.token, "POST", `/api/icons/${x.id}/restore`);
-      assert.equal(r.body.icon.codepoint, null);
-      assert.match(r.body.adjusted.join(" "), /codepoint E020 cleared/);
+      assert.equal(r.body.icon.codepoint, "E020");
+      assert.deepEqual(r.body.adjusted, []);
     });
 
     it("restoring an icon that is not in the trash changes nothing", async () => {
