@@ -75,7 +75,7 @@ describe("IconList", () => {
   const icons = [makeIcon({ id: "i1", name: "Left", slug: "arrow-left", folderId: "ar", tags: ["nav", "arrow"], byteSize: 300, hasStroke: true, hasText: true }), makeIcon({ id: "i2", name: "Plain", slug: "plain", folderId: null, hasGradient: true })];
 
   function setup() {
-    const props = { icons, folders, purpose: "sprite" as const, idPrefix: "test-prefix", isSelected: (id: string) => id === "i2", surface: "theme" as const, appearanceForFolder: () => DEFAULT_APPEARANCE, canDrag: true, dragIds: (id: string) => [id], onToggle: vi.fn(), onOpen: vi.fn() };
+    const props = { icons, folders, purpose: "sprite" as const, idPrefix: "test-prefix", isNew: (id: string) => id === "i2", onIconElement: vi.fn(), isSelected: (id: string) => id === "i2", surface: "theme" as const, appearanceForFolder: () => DEFAULT_APPEARANCE, canDrag: true, dragIds: (id: string) => [id], onToggle: vi.fn(), onOpen: vi.fn() };
     render(<IconList {...props} />);
     return props;
   }
@@ -101,6 +101,7 @@ describe("IconList", () => {
     expect(row).toHaveTextContent("Text");
     const plain = screen.getByRole("button", { name: "Plain" }).closest("tr") as HTMLElement;
     expect(within(plain).getByText("Project root")).toBeInTheDocument();
+    expect(within(plain).getByText("New")).toBeInTheDocument();
     expect(plain).not.toHaveTextContent("Gradient");
   });
 

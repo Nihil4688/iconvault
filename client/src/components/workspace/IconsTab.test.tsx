@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
 import * as fontsApi from "../../api/fonts";
 import * as iconsApi from "../../api/icons";
+import * as projectsApi from "../../api/projects";
 import { ToastProvider } from "../../context/ToastContext";
 import { WorkspaceContext, type WorkspaceContextValue } from "../../context/workspaceContext";
 import { useSelection } from "../../hooks/useSelection";
@@ -56,7 +57,7 @@ function setup(over: Partial<WorkspaceContextValue> = {}) {
     selection: undefined as unknown as WorkspaceContextValue["selection"],
   };
   const controllerRef: { current: { setBase: (next: WorkspaceContextValue) => void; selection: ReturnType<typeof useSelection> | null } | null } = { current: null };
-  render(
+  const rendered = render(
     <MemoryRouter initialEntries={["/projects/p1"]}>
       <ToastProvider>
         <StableWrapper initialBase={initialBase} controllerRef={controllerRef}>
@@ -74,7 +75,7 @@ function setup(over: Partial<WorkspaceContextValue> = {}) {
   };
   const selection = controllerRef.current?.selection;
   if (!selection) throw new Error("StableWrapper selection is not available");
-  return { ...fns, rerender, selection };
+  return { ...fns, rerender, selection, unmount: rendered.unmount };
 }
 
 const three = () => [makeIcon({ id: "a", name: "Alpha" }), makeIcon({ id: "b", name: "Beta" }), makeIcon({ id: "c", name: "Gamma", hasStroke: true })];
@@ -83,10 +84,60 @@ const card = (name: string) => screen.getByRole("button", { name: `Open ${name}`
 beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   listIcons.mockResolvedValue(reply(three()));
 });
 
 describe("showing icons", () => {
+  it("marks uploaded icons for this browser session and scrolls to the new Unicode-tail icon", async () => {
+    const existing = Array.from({ length: 200 }, (_, index) => makeIcon({ id: `existing-${index}`, name: `Existing ${index}`, codepoint: (0xe000 + index).toString(16).toUpperCase() }));
+    const added = makeIcon({ id: "new-icon", name: "New icon", codepoint: "F8FF" });
+    const allIcons = [...existing, added];
+    let uploaded = false;
+    listIcons.mockImplementation(async (_projectId, params = {}) => {
+      const currentIcons = uploaded ? allIcons : existing;
+      return reply(currentIcons.slice(0, params.limit ?? 200), currentIcons.length);
+    });
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+
+    const context = setup();
+    context.refreshIcons.mockImplementation(() => context.rerender({ iconsVersion: 1 }));
+    await screen.findByRole("button", { name: "Open Existing 0" });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(iconsApi.uploadIcons).mockImplementation(async () => {
+      uploaded = true;
+      return { created: [added], replaced: [], skipped: [], errors: [], foldersCreated: 0 };
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Upload Icons" }));
+    const fileInput = screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(fileInput, new File(["<svg/>"], "new.svg", { type: "image/svg+xml" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+
+    await waitFor(() => expect(iconsApi.uploadIcons).toHaveBeenCalledOnce());
+    expect(await screen.findByRole("status")).toHaveTextContent("Added 1 icon.");
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBe(JSON.stringify(["new-icon"]));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 201, sort: "unicode" })));
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).getByText("New")).toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" }));
+    expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ limit: 201, sort: "unicode" }));
+
+    context.unmount();
+    listIcons.mockResolvedValue(reply(allIcons, allIcons.length));
+    const reopened = setup();
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).getByText("New")).toBeInTheDocument();
+    reopened.unmount();
+
+    window.sessionStorage.clear();
+    setup();
+    expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
+    expect(within(card("New icon")).queryByText("New")).not.toBeInTheDocument();
+  });
+
   it("shows a loading state, then the icons with how many are shown", async () => {
     let finishLoading!: (result: ReturnType<typeof reply>) => void;
     listIcons.mockReturnValue(new Promise<ReturnType<typeof reply>>((resolve) => {

@@ -7,10 +7,13 @@ import type { IconAppearance } from "../../lib/iconAppearance";
 import { iconWarnings } from "../../lib/iconInfo";
 import { symbolId } from "../../lib/spriteBuild";
 import { surfaceClass, surfaceStyle, type Surface } from "../../lib/previewSurface";
+import Badge from "../ui/Badge";
 import SvgPreview from "../ui/SvgPreview";
 
 type IconListProps = {
   icons: IconItem[];
+  isNew: (id: string) => boolean;
+  onIconElement: (id: string, element: HTMLTableRowElement | null) => void;
   folders: FolderItem[];
   purpose: ProjectPurpose;
   idPrefix: string;
@@ -24,7 +27,7 @@ type IconListProps = {
   onOpen: (icon: IconItem) => void;
 };
 
-export default function IconList({ icons, folders, purpose, idPrefix, isSelected, selectionDisabled = false, surface, appearanceForFolder, canDrag, dragIds, onToggle, onOpen }: IconListProps) {
+export default function IconList({ icons, folders, purpose, idPrefix, isNew, onIconElement, isSelected, selectionDisabled = false, surface, appearanceForFolder, canDrag, dragIds, onToggle, onOpen }: IconListProps) {
   return (
     // `relative` matters: the table holds visually hidden (absolutely positioned) text, which would otherwise escape this scroll box and widen the whole page on a phone.
     <div className="relative min-h-0 max-h-full w-full flex-none overflow-auto rounded-xl border border-border mb-6">
@@ -56,6 +59,7 @@ export default function IconList({ icons, folders, purpose, idPrefix, isSelected
             return (
               <tr
                 key={icon.id}
+                ref={(element) => onIconElement(icon.id, element)}
                 draggable={canDrag}
                 onDragStart={(event) => setDraggedIcons(event.dataTransfer, dragIds(icon.id))}
                 className={cn("border-t border-border", isSelected(icon.id) ? "bg-primary/5" : "hover:bg-accent/50")}
@@ -72,6 +76,7 @@ export default function IconList({ icons, folders, purpose, idPrefix, isSelected
                   <button type="button" onClick={() => onOpen(icon)} className="rounded-sm font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
                     {icon.name}
                   </button>
+                  {isNew(icon.id) && <Badge className="ml-2 border-primary/30 bg-primary/10 text-primary">New</Badge>}
                   {warnings.length > 0 && <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">{warnings.join(", ")}</span>}
                 </td>
                 <td className="break-all px-3 py-2 font-mono text-xs text-muted-foreground">

@@ -1,10 +1,10 @@
 // The Icons section of a project: browse, search, sort, select, add (upload, paste, copy from another project), open an icon, and act on a selection (move, tag, optimize, download, move to the trash with an Undo). Everything that changes data refreshes the list, the folder counts and the project's totals.
 import { Layers, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { buildFont } from "../../api/fonts";
 import { batchDeleteIcons, batchMoveIcons, batchOptimizeIcons, batchRestoreIcons, batchTagIcons, downloadIcons, listIcons } from "../../api/icons";
-import type { ListIconsParams, UploadSummary } from "../../api/types";
+import type { IconItem, ListIconsParams, UploadSummary } from "../../api/types";
 import { useToast } from "../../context/ToastContext";
 import { useWorkspace } from "../../context/workspaceContext";
 import { useIconAppearance } from "../../hooks/useIconAppearance";
@@ -35,8 +35,31 @@ const VIEWS: readonly IconView[] = ["grid", "list"];
 const PAGE = 200;
 // The server returns at most this many in one request.
 const MAX_SHOWN = 1000;
+const EMPTY_ICONS: IconItem[] = [];
 
 type Dialog = "add" | "move" | "tag" | "delete" | null;
+
+function newIconStorageKey(projectId: string): string {
+  return `project:${projectId}:newIconIds`;
+}
+
+function readNewIconIds(key: string): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? "[]");
+    return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeNewIconIds(key: string, ids: Set<string>) {
+  try {
+    if (ids.size === 0) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, JSON.stringify([...ids]));
+  } catch {
+    // The markers still apply until this component is closed.
+  }
+}
 
 export default function IconsTab() {
   const { project, folderList, selectedFolder, selectionOrigin, selectFolder, setSelectionOrigin, refreshProject, refreshFolders, refreshIcons, iconsVersion, actionsSlot, selection } = useWorkspace();
@@ -56,6 +79,15 @@ export default function IconsTab() {
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [storedNewIcons, setStoredNewIcons] = useState(() => {
+    const key = newIconStorageKey(project.id);
+    return { key, ids: readNewIconIds(key) };
+  });
+  const pendingFocusId = useRef<string | null>(null);
+  const focusedIconIds = useRef(new Set<string>());
+  const iconElements = useRef(new Map<string, HTMLElement>());
+  const newIconKey = newIconStorageKey(project.id);
+  const newIconIds = storedNewIcons.key === newIconKey ? storedNewIcons.ids : readNewIconIds(newIconKey);
 
   // "Show more" only lasts while the filters stay the same.
   const filterKey = [project.id, selectedFolder, search, sort].join("|");
@@ -69,7 +101,7 @@ export default function IconsTab() {
     ...(search ? { search } : {}),
   };
   const icons = useResource(`icons:${filterKey}:${limit}:${iconsVersion}`, () => listIcons(project.id, params));
-  const shown = icons.data?.icons ?? [];
+  const shown = icons.data?.icons ?? EMPTY_ICONS;
   const total = icons.data?.total ?? 0;
   const selectionScopeKey = [project.id, selectedFolder, search, iconsVersion].join("|");
   const [allScopeIcons, setAllScopeIcons] = useState<{ key: string; ids: string[] } | null>(null);
@@ -80,6 +112,44 @@ export default function IconsTab() {
   const selectedInScope = scopeIds.reduce((count, id) => count + Number(selectedIds.has(id)), 0);
   // Keep selection stable across list refreshes; a completed action or "Clear selection" explicitly consumes it.
   const currentFolderId = selectedFolder === "all" || selectedFolder === "root" ? null : selectedFolder;
+
+  function updateNewIconIds(add: string[] = [], remove: string[] = []) {
+    setStoredNewIcons((current) => {
+      const ids = new Set(current.key === newIconKey ? current.ids : readNewIconIds(newIconKey));
+      add.forEach((id) => ids.add(id));
+      remove.forEach((id) => ids.delete(id));
+      writeNewIconIds(newIconKey, ids);
+      return { key: newIconKey, ids };
+    });
+  }
+
+  function focusNewIcons(iconsToFocus: IconItem[]) {
+    if (iconsToFocus.length === 0) return;
+    updateNewIconIds(iconsToFocus.map((icon) => icon.id));
+    const target = iconsToFocus[iconsToFocus.length - 1];
+    pendingFocusId.current = target.id;
+    setSearchText("");
+    const changesFolder = selectedFolder !== "all" && currentFolderId !== target.folderId;
+    const focusFolder = changesFolder ? target.folderId ?? "root" : selectedFolder;
+    const focusFilterKey = [project.id, focusFolder, "", sort].join("|");
+    const revealLimit = changesFolder || search || searchText.trim()
+      ? MAX_SHOWN
+      : Math.min(MAX_SHOWN, Math.max(limit, total + iconsToFocus.length));
+    setLimitState({ key: focusFilterKey, value: revealLimit });
+    if (changesFolder) {
+      selectFolder(target.folderId ?? "root");
+    }
+  }
+
+  useEffect(() => {
+    const targetId = pendingFocusId.current;
+    if (!targetId || icons.loading || searchText.trim() || search) return;
+    const element = iconElements.current.get(targetId);
+    if (element && !focusedIconIds.current.has(targetId)) {
+      focusedIconIds.current.add(targetId);
+      element.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+  }, [icons.loading, search, searchText, shown.length, total]);
 
   function setSelectedIcons(ids: string[]) {
     if (selectionDisabled) return;
@@ -290,11 +360,11 @@ export default function IconsTab() {
             {view === "grid" ? (
               <ul className={`grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 ${icons.loading ? "opacity-60" : ""}`}>
                 {shown.map((icon) => (
-                  <IconCard key={icon.id} icon={icon} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
+                  <IconCard key={icon.id} icon={icon} isNew={newIconIds.has(icon.id)} onElement={(element) => { if (element) iconElements.current.set(icon.id, element); else iconElements.current.delete(icon.id); }} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
                 ))}
               </ul>
             ) : (
-              <IconList icons={shown} folders={folderList.folders} purpose={project.purpose} idPrefix={project.prefix} isSelected={(id) => !selectionDisabled && selection.has(id)} selectionDisabled={selectionDisabled} surface={surface} appearanceForFolder={appearanceForFolder} canDrag={canEdit} dragIds={(id) => (selection.has(id) ? selection.ids : [id])} onToggle={toggleSelectedIcon} onOpen={(icon) => setOpenId(icon.id)} />
+              <IconList icons={shown} folders={folderList.folders} purpose={project.purpose} idPrefix={project.prefix} isNew={(id) => newIconIds.has(id)} onIconElement={(id, element) => { if (element) iconElements.current.set(id, element); else iconElements.current.delete(id); }} isSelected={(id) => !selectionDisabled && selection.has(id)} selectionDisabled={selectionDisabled} surface={surface} appearanceForFolder={appearanceForFolder} canDrag={canEdit} dragIds={(id) => (selection.has(id) ? selection.ids : [id])} onToggle={toggleSelectedIcon} onOpen={(icon) => setOpenId(icon.id)} />
             )}
             {total > shown.length && (
               <div className="mt-4 text-center">
@@ -337,13 +407,16 @@ export default function IconsTab() {
         defaultFolderId={currentFolderId}
         onClose={() => setDialog(null)}
         onUploaded={(summary) => {
+          focusNewIcons(summary.created);
           if (summary.created.length + summary.replaced.length > 0) refreshAll();
         }}
         onCopied={(summary) => {
+          focusNewIcons(summary.created);
           refreshAll();
           showToast(describeAdded(summary), summary.created.length + summary.replaced.length > 0 ? "success" : "warning");
         }}
         onPasted={(result) => {
+          if (result.outcome === "created") focusNewIcons([result.icon]);
           refreshAll();
           if (result.outcome !== "skipped") showToast(`${result.outcome === "created" ? "Added" : "Replaced"} “${result.icon.name}”.`, "success");
         }}
@@ -354,7 +427,12 @@ export default function IconsTab() {
         folders={folderList.folders}
         onClose={() => setDialog(null)}
         onSubmit={async (folderId) => {
-          const result = await batchMoveIcons(project.id, selection.ids, folderId);
+          const movedIds = selection.ids;
+          const result = await batchMoveIcons(project.id, movedIds, folderId);
+          if ((folderId ?? null) !== currentFolderId) {
+            updateNewIconIds([], movedIds);
+            if (pendingFocusId.current && movedIds.includes(pendingFocusId.current)) pendingFocusId.current = null;
+          }
           selection.clear();
           refreshAll();
           selectFolder(folderId ?? "root");
@@ -382,6 +460,8 @@ export default function IconsTab() {
         onConfirm={async () => {
           const ids = selection.ids;
           const result = await batchDeleteIcons(project.id, ids);
+          updateNewIconIds([], ids);
+          if (pendingFocusId.current && ids.includes(pendingFocusId.current)) pendingFocusId.current = null;
           selection.clear();
           refreshAll();
           showToast(`Moved ${pluralize(result.matched, "icon")} to the trash.`, "success", [
