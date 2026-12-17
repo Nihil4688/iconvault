@@ -38,7 +38,6 @@ function accessOf(project: ProjectSummary) {
 
 export default function ProjectCard({ project, category, currentUserId, highlight, onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardProps) {
   const mine = project.owner.id === currentUserId;
-  const unit = project.purpose === "font" ? "glyph" : "icon";
   const hasSwitch = category === "community" && mine;
   const creator = mine ? "You" : project.owner.displayName;
   const access = accessOf(project);
@@ -106,26 +105,31 @@ export default function ProjectCard({ project, category, currentUserId, highligh
             <HighlightText text={project.name} query={highlight} />
           </Link>
         </h4>
-        <p className="truncate text-xs text-muted-foreground">
-          <span className="font-mono text-[11.5px]">{project.iconCount ? pluralize(project.iconCount, unit) : `No ${unit}s yet`}</span> · Updated {formatRelative(project.updatedAt)}
+        {/* The description in place of the icon count. An empty one keeps its line, so cards in a row stay the same height. */}
+        <p title={project.description.trim() || undefined} className={cn("truncate text-xs text-muted-foreground", !project.description.trim() && "opacity-60")}>
+          {project.description.trim() ? <HighlightText text={project.description.trim()} query={highlight} /> : "No description"}
         </p>
+        <p className="text-[11.5px] text-muted-foreground">Updated {formatRelative(project.updatedAt)}</p>
       </div>
 
-      {category === "mine" ? (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <access.Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{access.text}</span>
-        </p>
-      ) : (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-[10px] font-semibold text-foreground dark:bg-zinc-700">
-            {creator.charAt(0).toUpperCase()}
-          </span>
-          <span className="truncate">
-            Created by <span className="font-medium text-foreground">{creator}</span>
-          </span>
-        </p>
-      )}
+      {/* Who can open it (own libraries) or who made it (other people's). */}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {category === "mine" ? (
+          <p className="flex min-w-0 flex-1 items-center gap-1.5">
+            <access.Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{access.text}</span>
+          </p>
+        ) : (
+          <p className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span aria-hidden="true" className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-[10px] font-semibold text-foreground dark:bg-zinc-700">
+              {creator.charAt(0).toUpperCase()}
+            </span>
+            <span className="truncate">
+              Created by <span className="font-medium text-foreground">{creator}</span>
+            </span>
+          </p>
+        )}
+      </div>
 
       {hasSwitch && (
         <div role="group" aria-label={`Status of ${project.name}`} className="relative z-10 flex gap-0.5 rounded-lg border border-border bg-muted p-0.5">

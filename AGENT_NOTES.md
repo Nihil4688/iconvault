@@ -6,6 +6,42 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Library cards show the description, not the count
+
+- **Branch:** `share-module`
+- **What changed:** on every library card, the icon or glyph count ("705 glyphs", "No icons yet") is gone. The description takes its line (one line, cut with "…", full text on hover); a card without one says "No description" in faint text so cards in a row stay the same height. "Updated …" moved to its own small line under it, so the access line ("Shared with 2 people", "Created by …") keeps its full width.
+- **Why:** requested by the user.
+- **Main files:** client `components/projects/ProjectCard.tsx`, `pages/DashboardPage.test.tsx`.
+- **Tested:** 42 home screen and project component tests pass. Checked in a browser with made-up libraries.
+- **Committed:** yes, on `share-module`.
+
+## 2026-12-17: New library box gets the old fields back
+
+- **Branch:** `share-module`
+- **What changed:**
+  - Back from the old New Project box: **Description**, **Prefix** (required, filled in from the name until changed, checked for 1 to 20 lowercase letters, digits, - or _), **Accent Color**, required marks, and a warning when you already have a library with that name.
+  - **Group** is now a dropdown (General and your own groups) with a **+** button. The + opens a field for the new group's name. Enter or Add group creates it straight away, picks it and shows it in the sidebar. Escape or X closes only that field.
+  - Clicking outside no longer closes the box, so typed details are not lost (as in the old box).
+- **Not brought back:** the old "Who Can See It" choice. New libraries start as private drafts, and who can open them is set in the Share box after publishing.
+- **Why:** requested by the user.
+- **Main files:** client `components/projects/NewLibraryDialog.tsx`, `pages/DashboardPage.tsx` (passes your library names and reloads the groups).
+- **Tested:** the home screen tests (4 for this box) and the project component tests pass, 42 in all. Checked in a browser with made-up users.
+- **Committed:** yes, on `share-module`.
+
+## 2026-12-17: Share box in the new style
+
+- **Branch:** `share-module`
+- **What changed:** the Share box follows the user's two reference screenshots:
+  - Title "Share library" with the library's name under it; one rounded email field at the top.
+  - The list of people with access, each with "Owner" or their access as plain text with a small arrow. The menu holds Can view, Can edit (not for private libraries) and Remove access, with a tick on the current one.
+  - A line, then **General Access** with a **?** button that explains the choices, and one dropdown: Only people invited, Everyone at Syncfusion, Public. Each has an icon, and the chosen one has a tick.
+  - At the bottom, **Copy link** on the left and a dark **Done** button on the right. The link box and its text are gone.
+- **Kept, though the screenshots do not show them:** suggestions while typing, an **Invite** button and a Can view / Can edit choice that appear only while someone is being added, Can view / Can edit for Everyone at Syncfusion, and "Allow editors to share this library" (not for private libraries).
+- **Why:** requested by the user.
+- **Main files:** client `components/projects/SharingPanel.tsx`, `ShareProjectDialog.tsx`, `components/ui/DropdownSelect.tsx` (new `matchTriggerWidth` and `align` options, so a menu can be wider than its button).
+- **Tested:** the 16 Share box tests were updated and pass; type check and lint pass. Checked in a browser with made-up users, light and dark.
+- **Committed:** yes, on `share-module`.
+
 ## 2026-12-16: Private libraries are view only
 
 - **Branch:** `share-module`

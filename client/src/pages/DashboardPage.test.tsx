@@ -167,15 +167,18 @@ describe("the card", () => {
   it("shows icons, count and who can open it", async () => {
     api.listAllProjects.mockResolvedValue([
       makeProject({ name: "Alone", iconCount: 1, sampleIcons: [{ id: "s1", name: "a", svg: SVG_A }] }),
-      makeProject({ name: "Team", sharedCount: 3, purpose: "font", iconCount: 12 }),
+      makeProject({ name: "Team", sharedCount: 3, purpose: "font", iconCount: 12, description: "Glyphs for the team site" }),
       makeProject({ name: "Org", visibility: "organization" }),
       makeProject({ name: "Draft one", isArchived: true }),
     ]);
     renderPage();
     const mine = await category("My libraries");
-    expect(cardOf("Alone", mine)).toHaveTextContent("1 icon · Updated");
+    expect(cardOf("Alone", mine)).toHaveTextContent("Updated");
+    expect(cardOf("Alone", mine)).not.toHaveTextContent(/\d+ icons?\b/);
     expect(cardOf("Alone", mine)).toHaveTextContent("Only you");
-    expect(cardOf("Team", mine)).toHaveTextContent("12 glyphs");
+    expect(cardOf("Team", mine)).toHaveTextContent("Glyphs for the team site");
+    expect(cardOf("Alone", mine)).toHaveTextContent("No description");
+    expect(cardOf("Team", mine)).not.toHaveTextContent("12 glyphs");
     expect(cardOf("Team", mine)).toHaveTextContent("Shared with 3 people");
     expect(cardOf("Team", mine)).toHaveTextContent("Nothing added yet");
     expect(cardOf("Org", mine)).toHaveTextContent("Everyone in your organization");
@@ -200,7 +203,7 @@ describe("the card", () => {
     api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Share Core" }));
-    expect(screen.getByRole("dialog", { name: "Share “Core”" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Share library" })).toBeInTheDocument();
     expect(sharingApi.getSharing).toHaveBeenCalledWith("p1");
   });
 
@@ -305,37 +308,68 @@ describe("creating a library", () => {
     return screen.getByRole("dialog", { name: "New library" });
   }
 
-  it("needs a name, then creates a private draft in the chosen group", async () => {
+  it("needs a name, then creates a private draft with its details in the chosen group", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
     api.createProject.mockResolvedValue(makeDetail({ id: "new1", name: "Checkout icons" }));
     const dialog = await openDialog();
     expect(within(dialog).getByRole("button", { name: "Create library" })).toBeDisabled();
-    expect(within(dialog).queryByRole("button", { name: "Brand Essentials" })).not.toBeInTheDocument();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), " Checkout icons ");
+    const group = within(dialog).getByRole("combobox", { name: "Group" });
+    await waitFor(() => expect(within(group).getAllByRole("option").map((option) => option.textContent)).toEqual(["General", "Product UI"]));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /^Name/ }), " Checkout icons ");
+    expect(within(dialog).getByRole("textbox", { name: /^Prefix/ })).toHaveValue("checkout-i");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Description" }), "Cart and payment");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Purple" }));
     await userEvent.click(within(dialog).getByRole("button", { name: /^Font/ }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Product UI" }));
+    await userEvent.selectOptions(group, "Product UI");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
-    expect(api.createProject).toHaveBeenCalledWith({ name: "Checkout icons", prefix: "checkout-i", color: "#2563eb", purpose: "font", visibility: "private", isArchived: true, groupId: "g1" });
+    expect(api.createProject).toHaveBeenCalledWith({ name: "Checkout icons", description: "Cart and payment", prefix: "checkout-i", color: "#7c3aed", purpose: "font", visibility: "private", isArchived: true, groupId: "g1" });
     expect(await screen.findByText("Created “Checkout icons” as a draft.")).toBeInTheDocument();
     await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByText("Library page")).toBeInTheDocument();
   });
 
-  it("makes a new group once, even when the library fails the first time", async () => {
-    api.createProjectGroup.mockResolvedValue({ id: "g5", name: "Checkout", projectCount: 0, canManage: true });
-    api.createProject.mockRejectedValueOnce(new ApiError('Library name "Cart" already exists.', 409)).mockResolvedValue(makeDetail({ name: "Cart 2" }));
+  it("checks the prefix and warns about a name already in use", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core" })]);
     const dialog = await openDialog();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Cart");
+    const name = within(dialog).getByRole("textbox", { name: /^Name/ });
+    await userEvent.type(name, "core");
+    expect(await within(dialog).findByText("You already have a library called “Core”.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Create library" })).toBeDisabled();
+    await userEvent.type(name, " 2");
+    const prefix = within(dialog).getByRole("textbox", { name: /^Prefix/ });
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, "Bad prefix!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
+    expect(within(dialog).getByText("Use 1 to 20 lowercase letters, digits, - or _.")).toBeInTheDocument();
+    expect(api.createProject).not.toHaveBeenCalled();
+  });
+
+  it("makes a new group with the + button and picks it", async () => {
+    api.createProjectGroup.mockRejectedValueOnce(new ApiError('Group name "Checkout" already exists.', 409)).mockResolvedValue({ id: "g5", name: "Checkout 2", projectCount: 0, canManage: true });
+    api.createProject.mockResolvedValue(makeDetail({ name: "Cart" }));
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /^Name/ }), "Cart");
     await userEvent.click(within(dialog).getByRole("button", { name: "New group" }));
     expect(within(dialog).getByRole("button", { name: "Create library" })).toBeDisabled();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "New group name" }), "Checkout");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
+    const field = within(dialog).getByRole("textbox", { name: "New group name" });
+    await userEvent.type(field, "Checkout{Enter}");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("already exists");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), " 2");
+    await userEvent.type(field, " 2{Enter}");
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Group" })).toHaveValue("g5"));
+    expect(within(dialog).queryByRole("textbox", { name: "New group name" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
-    await waitFor(() => expect(api.createProject).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Cart 2", groupId: "g5" })));
-    expect(api.createProjectGroup).toHaveBeenCalledTimes(1);
+    expect(api.createProject).toHaveBeenCalledWith(expect.objectContaining({ name: "Cart", groupId: "g5" }));
+    expect(api.createProjectGroup).toHaveBeenCalledTimes(2);
+  });
+
+  it("Escape closes only the new group field", async () => {
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "New group" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "New group name" }), "Temp{Escape}");
+    expect(within(dialog).queryByRole("textbox", { name: "New group name" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "New library" })).toBeInTheDocument();
+    expect(api.createProjectGroup).not.toHaveBeenCalled();
   });
 });
 

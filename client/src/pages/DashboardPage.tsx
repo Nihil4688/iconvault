@@ -448,7 +448,9 @@ export default function DashboardPage() {
         open={creating}
         groups={ownGroups}
         defaultGroupId={ownGroups.find((group) => group.id === groupId)?.id ?? null}
+        takenNames={(projects.data ?? []).filter((project) => inCategory(project, "mine", currentUser?.id ?? "")).map((project) => project.name)}
         onClose={() => setCreating(false)}
+        onGroupCreated={() => projectGroups.reload()}
         onCreated={(created) => {
           // Close the box first: a message shown while a dialog is open is placed inside it and goes away with it.
           flushSync(() => setCreating(false));

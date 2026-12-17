@@ -30,9 +30,15 @@ function sharing(over: Partial<ProjectSharing> = {}): ProjectSharing {
 }
 
 const onChanged = vi.fn();
+// Opens one of the dropdowns and picks an option.
+async function choose(button: RegExp, option: string) {
+  await userEvent.click(screen.getByRole("button", { name: button }));
+  await userEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+}
+
 function renderBox(access = OWN, visibility: "private" | "public" = "private") {
   render(<ShareProjectDialog open project={makeProject({ id: "p1", name: "Feather", visibility, access })} onClose={() => {}} onChanged={onChanged} />);
-  return screen.getByRole("dialog", { name: "Share “Feather”" });
+  return screen.getByRole("dialog", { name: "Share library" });
 }
 
 beforeEach(() => {
@@ -48,8 +54,8 @@ describe("ShareProjectDialog", () => {
     expect(await within(box).findByText("Grace")).toBeInTheDocument();
     expect(box).toHaveTextContent("Only the owner and editors can add people to this library.");
     expect(within(box).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(box).toHaveTextContent(`${window.location.origin}/projects/p1`);
-    expect(box).toHaveTextContent("Anyone signed in to IconVault can open this link.");
+    expect(within(box).getByRole("button", { name: "Copy link" })).toHaveAttribute("title", `${window.location.origin}/projects/p1`);
+    expect(box).toHaveTextContent("Anyone signed in to IconVault can view this library and copy its icons.");
     expect(within(box).queryByLabelText("Add People")).not.toBeInTheDocument();
     expect(sharingApi.listMembers).not.toHaveBeenCalled();
   });
@@ -58,7 +64,7 @@ describe("ShareProjectDialog", () => {
     vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "public" }));
     renderBox(OWN, "public");
     expect(await screen.findByLabelText("Add People")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /^Public/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Who can open this library: Public" })).toBeInTheDocument();
   });
 
   it("suggests people with their photo while typing, and Enter picks the first", async () => {
@@ -84,19 +90,19 @@ describe("ShareProjectDialog", () => {
     expect(await screen.findByText("No one found. Type their full email address.")).toBeInTheDocument();
     await userEvent.type(input, "d@other.com");
     await userEvent.click(await screen.findByRole("button", { name: /Zed/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ email: "zed@other.com" }], "viewer");
   });
 
   it("is view only for a private library: no choice of access, and people can still be removed", async () => {
     vi.mocked(sharingApi.removePerson).mockResolvedValue(sharing({ people: [] }));
     const box = renderBox();
-    await screen.findByLabelText("Add People");
-    expect(within(box).queryByRole("combobox")).not.toBeInTheDocument();
+    await userEvent.type(await screen.findByLabelText("Add People"), "zed@other.com");
+    expect(within(box).queryByLabelText("Access for new people")).not.toBeInTheDocument();
     expect(within(box).getAllByText("Can view")).toHaveLength(2);
     expect(box).not.toHaveTextContent("Can edit");
     expect(within(box).queryByRole("checkbox")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remove access for Ben" }));
+    await choose(/^Access for Ben/, "Remove access");
     expect(sharingApi.removePerson).toHaveBeenCalledWith("p1", "u2");
     await waitFor(() => expect(within(box).queryByText("Ben")).not.toBeInTheDocument());
   });
@@ -106,11 +112,11 @@ describe("ShareProjectDialog", () => {
     vi.mocked(sharingApi.updateSharing).mockResolvedValue(sharing());
     vi.mocked(sharingApi.addPeople).mockResolvedValue(sharing());
     renderBox(OWN, "public");
-    await userEvent.selectOptions(await screen.findByLabelText("Access for new people"), "editor");
-    await userEvent.click(screen.getByRole("radio", { name: /^Only people with access/ }));
+    await userEvent.type(await screen.findByLabelText("Add People"), "zed@other.com");
+    await userEvent.selectOptions(screen.getByLabelText("Access for new people"), "editor");
+    await choose(/^Who can open this library/, "Only people invited");
     await waitFor(() => expect(screen.queryByLabelText("Access for new people")).not.toBeInTheDocument());
-    await userEvent.type(screen.getByLabelText("Add People"), "zed@other.com");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ email: "zed@other.com" }], "viewer");
   });
 
@@ -123,9 +129,9 @@ describe("ShareProjectDialog", () => {
     expect(within(list).getByRole("button", { name: /Ben.*Already has access/ })).toBeDisabled();
     await userEvent.click(within(list).getByRole("button", { name: /Cara/ }));
     await userEvent.selectOptions(screen.getByLabelText("Access for new people"), "editor");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ userId: "u3" }], "editor");
-    expect(await screen.findByLabelText("Access for Cara")).toHaveValue("editor");
+    expect(await screen.findByRole("button", { name: "Access for Cara: Can edit" })).toBeInTheDocument();
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -134,11 +140,11 @@ describe("ShareProjectDialog", () => {
     renderBox();
     const input = await screen.findByLabelText("Add People");
     await userEvent.type(input, "zed");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(screen.getByRole("alert")).toHaveTextContent("type their full email address");
     expect(sharingApi.addPeople).not.toHaveBeenCalled();
     await userEvent.type(input, "@Other.com");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(sharingApi.addPeople).toHaveBeenCalledWith("p1", [{ email: "zed@other.com" }], "viewer");
     await waitFor(() => expect(input).toHaveValue(""));
   });
@@ -148,7 +154,7 @@ describe("ShareProjectDialog", () => {
     renderBox();
     const input = await screen.findByLabelText("Add People");
     await userEvent.type(input, "zed@other.com");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nobody with that email has signed in.");
     expect(input).toHaveValue("zed@other.com");
     expect(onChanged).not.toHaveBeenCalled();
@@ -159,39 +165,43 @@ describe("ShareProjectDialog", () => {
     vi.mocked(sharingApi.changeRole).mockResolvedValue(sharing({ visibility: "organization" }));
     vi.mocked(sharingApi.removePerson).mockResolvedValue(sharing({ visibility: "organization", people: [] }));
     renderBox();
-    await userEvent.selectOptions(await screen.findByLabelText("Access for Ben"), "editor");
+    await screen.findByRole("button", { name: /^Access for Ben/ });
+    await choose(/^Access for Ben/, "Can edit");
     expect(sharingApi.changeRole).toHaveBeenCalledWith("p1", "u2", "editor");
-    await userEvent.selectOptions(screen.getByLabelText("Access for Ben"), "remove");
+    await choose(/^Access for Ben/, "Remove access");
     expect(sharingApi.removePerson).toHaveBeenCalledWith("p1", "u2");
-    await waitFor(() => expect(screen.queryByLabelText("Access for Ben")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Access for Ben/ })).not.toBeInTheDocument());
   });
 
   it("shares with the organization and turns editor sharing off", async () => {
     vi.mocked(sharingApi.updateSharing).mockResolvedValue(sharing({ visibility: "organization" }));
     renderBox();
-    expect(await screen.findByRole("radio", { name: /^Only people with access/ })).toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: /^Everyone at example.com/ }));
+    expect(await screen.findByRole("button", { name: "Who can open this library: Only people invited" })).toBeInTheDocument();
+    await choose(/^Who can open this library/, "Everyone at example.com");
     expect(sharingApi.updateSharing).toHaveBeenCalledWith("p1", { visibility: "organization" });
-    await waitFor(() => expect(screen.getByRole("radio", { name: /^Everyone at example.com/ })).toBeChecked());
-    await userEvent.selectOptions(screen.getByLabelText("Access for the organization"), "editor");
+    await screen.findByRole("button", { name: "Who can open this library: Everyone at example.com" });
+    await choose(/^Access for the organization/, "Can edit");
     expect(sharingApi.updateSharing).toHaveBeenLastCalledWith("p1", { organizationRole: "editor" });
     await userEvent.click(screen.getByRole("checkbox", { name: /Allow editors/ }));
     expect(sharingApi.updateSharing).toHaveBeenLastCalledWith("p1", { allowEditorSharing: false });
   });
 
-  it("offers no organization when the owner has none", async () => {
+  it("offers no organization when the owner has none, and explains the choices", async () => {
     vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ organization: null }));
     renderBox();
-    const access = await screen.findByRole("radiogroup", { name: "Who can open this library" });
-    expect(within(access).getAllByRole("radio").map((radio) => (radio as HTMLInputElement).value)).toEqual(["private", "public"]);
+    await userEvent.click(await screen.findByRole("button", { name: /^Who can open this library/ }));
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Only people invited", "Public"]);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "About general access" }));
+    expect(screen.getByText(/Listed in Community/)).toBeInTheDocument();
   });
 
   it("lets an editor add people but change nothing else", async () => {
     vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", access: EDITOR }));
     renderBox(EDITOR);
     expect(await screen.findByLabelText("Add People")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Access for Ben")).not.toBeInTheDocument();
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Access for Ben/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Who can open this library/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });
