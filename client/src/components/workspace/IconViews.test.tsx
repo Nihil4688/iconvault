@@ -214,6 +214,13 @@ describe("IconToolbar", () => {
     expect(onSort).toHaveBeenCalledWith("largest");
   });
 
+  it("offers Unicode descending as a sort option", async () => {
+    const { onSort } = setup();
+    await userEvent.click(screen.getByTitle("Sort: Newest"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Unicode (descending)" }));
+    expect(onSort).toHaveBeenCalledWith("unicode-desc");
+  });
+
   it("omits the shared chevron from the icon-only sort trigger", () => {
     setup();
     expect(screen.getByTitle("Sort: Newest").querySelector(".lucide-chevron-down")).not.toBeInTheDocument();

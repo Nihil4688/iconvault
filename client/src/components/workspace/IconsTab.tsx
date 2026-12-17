@@ -30,7 +30,7 @@ import SelectAllBar from "./SelectAllBar";
 import IconToolbar, { type IconSort, type IconView } from "./IconToolbar";
 import UploadDialog from "./UploadDialog";
 
-const SORTS: readonly IconSort[] = ["newest", "oldest", "name", "name-desc", "largest"];
+const SORTS: readonly IconSort[] = ["unicode", "unicode-desc", "newest", "oldest", "name", "name-desc", "largest"];
 const VIEWS: readonly IconView[] = ["grid", "list"];
 const PAGE = 200;
 // The server returns at most this many in one request.
@@ -46,7 +46,7 @@ export default function IconsTab() {
 
   const [searchText, setSearchText] = useState("");
   const search = useDebounced(searchText.trim(), 300);
-  const [sort, setSort] = usePersistentChoice<IconSort>(project.id, "iconSort", SORTS, "newest");
+  const [sort, setSort] = usePersistentChoice<IconSort>(project.id, "iconSort", SORTS, "unicode");
   const [view, setView] = usePersistentChoice<IconView>(project.id, "iconView", VIEWS, "grid");
   const [surface, setSurface] = usePersistentChoice<Surface>(project.id, "iconSurface", SURFACES, "theme");
   const appearanceFolderId = selectedFolder === "all" ? undefined : selectedFolder === "root" ? null : selectedFolder;

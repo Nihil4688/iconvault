@@ -758,6 +758,19 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal((await list(owner.token, p.id, "?sort=newest")).body.icons[0].name, "axb other");
     });
 
+    it("sorts icons by ascending and descending Unicode codepoint", async () => {
+      const unicodeProject = await newProject("Unicode sorting");
+      const later = await mk(unicodeProject.id, "Later");
+      const first = await mk(unicodeProject.id, "First");
+      const middle = await mk(unicodeProject.id, "Middle");
+      await Icon.updateOne({ _id: later.id }, { $set: { codepoint: "E00A" } });
+      await Icon.updateOne({ _id: first.id }, { $set: { codepoint: "E001" } });
+      await Icon.updateOne({ _id: middle.id }, { $set: { codepoint: "E002" } });
+
+      assert.deepEqual(names(await list(owner.token, unicodeProject.id, "?sort=unicode")), ["First", "Middle", "Later"]);
+      assert.deepEqual(names(await list(owner.token, unicodeProject.id, "?sort=unicode-desc")), ["Later", "Middle", "First"]);
+    });
+
     it("pages and reports the total", async () => {
       const r = await list(owner.token, p.id, "?sort=name&limit=2&page=2");
       assert.equal(r.body.total, 5);

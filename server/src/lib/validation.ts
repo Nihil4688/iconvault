@@ -147,7 +147,7 @@ export const listIconsQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   tag: z.string().trim().max(40).optional(),
   trash: textBool.default(false),
-  sort: z.enum(["newest", "oldest", "name", "name-desc", "largest", "deleted"]).default("newest"),
+  sort: z.enum(["unicode", "unicode-desc", "newest", "oldest", "name", "name-desc", "largest", "deleted"]).default("newest"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(1000).default(200),
   svg: textBool.default(true),

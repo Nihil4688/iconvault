@@ -262,10 +262,11 @@ describe("showing icons", () => {
     expect(grid?.parentElement).toHaveClass("pt-1", "pl-1");
   });
 
-  it("asks for the newest first, 200 at a time, for the whole project", async () => {
+  it("asks for Unicode order, 200 at a time, for the whole project", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenCalledWith("p1", { sort: "newest", limit: 200 });
+    expect(listIcons).toHaveBeenCalledWith("p1", { sort: "unicode", limit: 200 });
+    expect(screen.getByTitle("Sort: Unicode (ascending)")).toBeInTheDocument();
   });
 
   it("asks for only the selected folder's icons", async () => {
@@ -273,13 +274,13 @@ describe("showing icons", () => {
     unmount();
     setup({ selectedFolder: "ui" });
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, folderId: "ui", includeSubfolders: false });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, folderId: "ui", includeSubfolders: false });
   });
 
   it("asks for uncategorized icons without subfolders", async () => {
     setup({ selectedFolder: "root" });
     await screen.findByRole("button", { name: "Open Alpha" });
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, folderId: "root", includeSubfolders: false });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, folderId: "root", includeSubfolders: false });
   });
 
   it("customizes all icons without applying folder-specific appearances", async () => {
@@ -427,7 +428,7 @@ describe("empty states", () => {
     await screen.findByText("No icons yet.");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search icons" }), "zzz");
     expect(await screen.findByText("No icons match “zzz”.")).toBeInTheDocument();
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "newest", limit: 200, search: "zzz" });
+    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, search: "zzz" });
   });
 
   it("shows a project-specific search hint", async () => {
@@ -440,6 +441,15 @@ describe("empty states", () => {
 });
 
 describe("search, sort and view", () => {
+  it("sorts by descending Unicode and remembers the choice", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Open Alpha" });
+    await userEvent.click(screen.getByTitle("Sort: Unicode (ascending)"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Unicode (descending)" }));
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", expect.objectContaining({ sort: "unicode-desc" })));
+    expect(window.localStorage.getItem("project:p1:iconSort")).toBe("unicode-desc");
+  });
+
   it("sorts on the server and remembers the choice", async () => {
     setup();
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -529,7 +539,7 @@ describe("selection", () => {
 
     expect(await screen.findByText("602 icons selected")).toBeInTheDocument();
     expect(listIcons).toHaveBeenLastCalledWith("p1", {
-      sort: "newest",
+      sort: "unicode",
       limit: 1000,
       folderId: "ui",
       includeSubfolders: false,
@@ -553,7 +563,7 @@ describe("selection", () => {
 
     expect(await screen.findByText("1101 icons selected")).toBeInTheDocument();
     expect(listIcons).toHaveBeenLastCalledWith("p1", {
-      sort: "newest",
+      sort: "unicode",
       limit: 1000,
       folderId: "ui",
       includeSubfolders: false,

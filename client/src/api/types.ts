@@ -120,7 +120,7 @@ export type ListIconsParams = {
   search?: string;
   tag?: string;
   trash?: boolean;
-  sort?: "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
+  sort?: "unicode" | "unicode-desc" | "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
   page?: number;
   limit?: number;
   svg?: boolean;

@@ -7,7 +7,7 @@ import { ICON_COLORS, MAX_ICON_SIZE, MIN_EDITABLE_ICON_SIZE, clampIconSizeToRang
 import DropdownSelect from "../ui/DropdownSelect";
 import UploadButton from "./UploadButton";
 
-export type IconSort = "newest" | "oldest" | "name" | "name-desc" | "largest";
+export type IconSort = "unicode" | "unicode-desc" | "newest" | "oldest" | "name" | "name-desc" | "largest";
 export type IconView = "grid" | "list";
 
 type IconToolbarProps = {
@@ -29,7 +29,7 @@ type IconToolbarProps = {
   appearanceDisabled?: boolean;
 };
 
-const SORT_LABELS: Record<IconSort, string> = { newest: "Newest", oldest: "Oldest", name: "Name A–Z", "name-desc": "Name Z–A", largest: "Largest" };
+const SORT_LABELS: Record<IconSort, string> = { unicode: "Unicode (ascending)", "unicode-desc": "Unicode (descending)", newest: "Newest", oldest: "Oldest", name: "Name A–Z", "name-desc": "Name Z–A", largest: "Largest" };
 
 export default function IconToolbar({ search, searchPlaceholder = "Search by Name or Tag", onSearch, sort, onSort, view, onView, appearance, onAppearance, appearanceScope, actionsHost, canAdd, onUpload, disabled = false, appearanceDisabled = false }: IconToolbarProps) {
   // The size shows as plain text until the user clicks it; then it becomes an editable field that keeps the raw

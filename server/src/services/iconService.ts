@@ -688,13 +688,15 @@ export type ListIconsOptions = {
   search?: string | undefined;
   tag?: string | undefined;
   trash: boolean;
-  sort: "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
+  sort: "unicode" | "unicode-desc" | "newest" | "oldest" | "name" | "name-desc" | "largest" | "deleted";
   page: number;
   limit: number;
   withSvg: boolean;
 };
 
 const SORTS: Record<ListIconsOptions["sort"], Record<string, 1 | -1>> = {
+  unicode: { codepoint: 1, _id: 1 },
+  "unicode-desc": { codepoint: -1, _id: -1 },
   newest: { createdAt: -1, _id: -1 },
   oldest: { createdAt: 1, _id: 1 },
   name: { name: 1, _id: 1 },
