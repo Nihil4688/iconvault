@@ -241,6 +241,37 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal(badStrategy.status, 400);
     });
 
+    it("preserves supplied codepoints and continues automatic allocation after them", async () => {
+      const p = await newProject("Imported codepoints");
+      const imported = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("agenda-date-range.svg", SVG()), file("unassigned.svg", SVG())], { codepoints: '["E009",null]' }));
+      assert.equal(imported.status, 201, JSON.stringify(imported.body));
+      assert.deepEqual(imported.body.created.map((icon: any) => icon.codepoint), ["E009", "E00A"]);
+
+      const duplicate = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("duplicate.svg", SVG())], { codepoints: '["E009"]' }));
+      assert.equal(duplicate.body.created.length, 0);
+      assert.match(duplicate.body.errors[0].message, /Codepoint E009 is already used/);
+
+      const next = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("next.svg", SVG())]));
+      assert.equal(next.body.created[0].codepoint, "E00B");
+    });
+
+    it("uses the supplied codepoint when replacing an icon", async () => {
+      const p = await newProject("Replaced imported codepoint");
+      await mk(p.id, "agenda-date-range");
+      const replaced = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("agenda-date-range.svg", SVG())], { strategy: "replace", codepoints: '["E009"]' }));
+
+      assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+      assert.equal(replaced.body.replaced[0].codepoint, "E009");
+    });
+
+    it("rejects malformed or mismatched uploaded codepoint lists", async () => {
+      const p = await newProject("Invalid codepoints");
+      const malformed = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("a.svg", SVG())], { codepoints: '["0041"]' }));
+      assert.equal(malformed.status, 400);
+      const mismatched = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("a.svg", SVG()), file("b.svg", SVG())], { codepoints: '["E001"]' }));
+      assert.equal(mismatched.status, 400);
+    });
+
     it("needs at least one file", async () => {
       const p = await newProject("Empty upload");
       assert.equal((await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([]))).status, 400);
@@ -492,16 +523,20 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.match(restored.body.adjusted[0], /id changed/);
     });
 
-    it("clears a codepoint that was taken while the icon was in the trash", async () => {
+    it("reserves a trashed icon's codepoint and restores it unchanged", async () => {
       const p = await newProject("Trash codepoints");
       const x = await mk(p.id, "X");
       const y = await mk(p.id, "Y");
       await h.call(owner.token, "PATCH", `/api/icons/${x.id}`, { codepoint: "E020" });
       await h.call(owner.token, "DELETE", `/api/icons/${x.id}`);
-      assert.equal((await h.call(owner.token, "PATCH", `/api/icons/${y.id}`, { codepoint: "E020" })).status, 200);
+      const reassignment = await h.call(owner.token, "PATCH", `/api/icons/${y.id}`, { codepoint: "E020" });
+      assert.equal(reassignment.status, 409);
+      const upload = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("other.svg", SVG())], { codepoints: '["E020"]' }));
+      assert.equal(upload.body.created.length, 0);
+      assert.match(upload.body.errors[0].message, /Codepoint E020 is already used/);
       const r = await h.call(owner.token, "POST", `/api/icons/${x.id}/restore`);
-      assert.equal(r.body.icon.codepoint, null);
-      assert.match(r.body.adjusted.join(" "), /codepoint E020 cleared/);
+      assert.equal(r.body.icon.codepoint, "E020");
+      assert.deepEqual(r.body.adjusted, []);
     });
 
     it("restoring an icon that is not in the trash changes nothing", async () => {
@@ -723,6 +758,19 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal((await list(owner.token, p.id, "?sort=newest")).body.icons[0].name, "axb other");
     });
 
+    it("sorts icons by ascending and descending Unicode codepoint", async () => {
+      const unicodeProject = await newProject("Unicode sorting");
+      const later = await mk(unicodeProject.id, "Later");
+      const first = await mk(unicodeProject.id, "First");
+      const middle = await mk(unicodeProject.id, "Middle");
+      await Icon.updateOne({ _id: later.id }, { $set: { codepoint: "E00A" } });
+      await Icon.updateOne({ _id: first.id }, { $set: { codepoint: "E001" } });
+      await Icon.updateOne({ _id: middle.id }, { $set: { codepoint: "E002" } });
+
+      assert.deepEqual(names(await list(owner.token, unicodeProject.id, "?sort=unicode")), ["First", "Middle", "Later"]);
+      assert.deepEqual(names(await list(owner.token, unicodeProject.id, "?sort=unicode-desc")), ["Later", "Middle", "First"]);
+    });
+
     it("pages and reports the total", async () => {
       const r = await list(owner.token, p.id, "?sort=name&limit=2&page=2");
       assert.equal(r.body.total, 5);
@@ -763,6 +811,24 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     it("lets an admin find private projects too, but still not archived or trashed", async () => {
       const r = await search(admin.token, "zebra");
       assert.deepEqual(r.body.icons.map((i: any) => i.name).sort(), ["Zebra mine", "Zebra private", "Zebra public"]);
+    });
+
+    it("searches font codepoints and prefixed sprite icon IDs in project and dashboard search", async () => {
+      const font = await newProject("Unicode search", { purpose: "font" });
+      const fontIcon = await mk(font.id, "Unicode mark");
+      await h.call(owner.token, "PATCH", `/api/icons/${fontIcon.id}`, { codepoint: "E077" });
+      const sprite = await newProject("Sprite id search");
+      const spriteIcon = await mk(sprite.id, "Solar Panel");
+      const spriteId = `${sprite.prefix}-${spriteIcon.slug}`;
+
+      const inProject = await list(owner.token, font.id, "?search=U%2BE077");
+      assert.deepEqual(inProject.body.icons.map((icon: any) => icon.id), [fontIcon.id]);
+      const globalUnicode = await search(owner.token, "U+E077");
+      assert.deepEqual(globalUnicode.body.icons.map((icon: any) => icon.id), [fontIcon.id]);
+      const inSpriteProject = await list(owner.token, sprite.id, `?search=${encodeURIComponent(spriteId)}`);
+      assert.deepEqual(inSpriteProject.body.icons.map((icon: any) => icon.id), [spriteIcon.id]);
+      const globalId = await search(owner.token, spriteId);
+      assert.deepEqual(globalId.body.icons.map((icon: any) => icon.id), [spriteIcon.id]);
     });
 
     it("escapes the search text and validates the query", async () => {

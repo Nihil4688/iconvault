@@ -13,3 +13,9 @@ export function isFontCodepoint(hex: string): boolean {
   const n = parseInt(hex, 16);
   return n >= 0xe000 && n <= 0xf8ff;
 }
+
+export function codepointSearchTerm(query: string): string {
+  const value = query.trim();
+  const prefixed = /^(?:u\+|0x)([0-9a-f]{1,6})$/i.exec(value);
+  return prefixed?.[1] ?? value;
+}

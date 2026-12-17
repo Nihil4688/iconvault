@@ -11,6 +11,8 @@ import SvgPreview from "../ui/SvgPreview";
 
 type IconCardProps = {
   icon: IconItem;
+  isNew?: boolean;
+  onElement?: (element: HTMLLIElement | null) => void;
   purpose?: ProjectPurpose;
   idPrefix?: string;
   selected: boolean;
@@ -24,17 +26,19 @@ type IconCardProps = {
   onOpen: () => void;
 };
 
-export default function IconCard({ icon, purpose = "font", idPrefix = "", selected, selectionDisabled = false, surface, appearance, canDrag, dragIds, onToggle, onOpen }: IconCardProps) {
+export default function IconCard({ icon, isNew = false, onElement, purpose = "font", idPrefix = "", selected, selectionDisabled = false, surface, appearance, canDrag, dragIds, onToggle, onOpen }: IconCardProps) {
   const warnings = iconWarnings(icon).filter((warning) => warning !== "Stroke" && warning !== "Gradient");
   return (
     <li
+      ref={onElement}
       draggable={canDrag}
       onDragStart={(event) => setDraggedIcons(event.dataTransfer, dragIds())}
       className={cn("group relative rounded-xl border bg-card text-card-foreground transition-shadow hover:shadow-md", selected ? "border-primary ring-2 ring-primary" : "border-border")}
     >
-      <label className={`absolute left-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-card/90 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${selectionDisabled ? "\!cursor-not-allowed" : "cursor-pointer"}`}>
+      <label className={`absolute left-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-card/90 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${selectionDisabled ? "!cursor-not-allowed" : "cursor-pointer"}`}>
         <input type="checkbox" checked={selected} disabled={selectionDisabled} onChange={onToggle} aria-label={`Select ${icon.name}`} className="h-4 w-4 accent-primary" />
       </label>
+      {isNew && <Badge className="absolute right-2 top-2 z-10 border-primary/30 bg-primary/10 text-primary">New</Badge>}
       <button
         type="button"
         onClick={onOpen}

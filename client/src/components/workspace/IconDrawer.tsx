@@ -1,6 +1,6 @@
 // The panel that opens when an icon is clicked. Preview at the icon's folder-specific size and colour on the background chosen in the toolbar; quick actions (copy as SVG, React or Vue, download, optimize); and the editable details (name, folder, tags, codepoint). People who cannot edit the project see everything read-only.
-import { ChevronDown, Copy, Download, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, Copy, Download, Repeat2, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { deleteIcon, downloadIcon, getIcon, restoreIcon, updateIcon } from "../../api/icons";
 import type { FolderWithCount, IconDetail, ProjectPurpose } from "../../api/types";
 import { useToast } from "../../context/ToastContext";
@@ -13,6 +13,7 @@ import { codepointProblem } from "../../lib/codepoint";
 import { formatBytes, formatDate, formatRelative } from "../../lib/format";
 import { iconWarnings } from "../../lib/iconInfo";
 import { SURFACES, surfaceClass, surfaceStyle } from "../../lib/previewSurface";
+import { readFileText } from "../../lib/readFile";
 import { toReactComponent, toVueComponent } from "../../lib/svgSnippets";
 import { parseTags } from "../../lib/upload";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
@@ -164,6 +165,8 @@ function IconPanel({ projectId, icon, reload, canEdit, folders, idPrefix, purpos
   const [appearance] = useIconAppearance(projectId ?? "unknown", icon.folderId);
   const size = appearance.size;
   const [busy, setBusy] = useState<string | null>(null);
+  const replacementInput = useRef<HTMLInputElement | null>(null);
+  const [pendingSvg, setPendingSvg] = useState<string | null>(null);
   const warnings = iconWarnings(icon);
 
   async function copy(label: string, make: () => string) {
@@ -201,6 +204,33 @@ function IconPanel({ projectId, icon, reload, canEdit, folders, idPrefix, purpos
   const download = () =>
     act("download", () => downloadIcon(icon.id), ({ blob, filename }) => triggerBrowserDownload(blob, filename));
 
+  async function replaceFromFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!/\.svg$/i.test(file.name)) {
+      showToast("Choose an SVG file ending in .svg.", "error");
+      return;
+    }
+
+    setBusy("replace");
+    try {
+      const rawSvg = await readFileText(file);
+      if (!rawSvg.trim()) throw new Error("The SVG file is empty.");
+      if (rawSvg === icon.svg) {
+        setPendingSvg(null);
+        showToast("The selected SVG is already the current design.", "warning");
+      } else {
+        setPendingSvg(rawSvg);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not read the replacement SVG.", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const trash = () =>
     act("trash", () => deleteIcon(icon.id), () => {
       onChanged();
@@ -224,11 +254,26 @@ function IconPanel({ projectId, icon, reload, canEdit, folders, idPrefix, purpos
       </div>
       
       <div className="grid grid-cols-[270px_1fr] gap-6">
-        <section aria-label="Preview">
-        <div className={cn("flex min-h-44 items-center justify-center rounded-xl border border-border p-6", surfaceClass(surface))} style={surfaceStyle(surface)}>
-          <SvgPreview svg={icon.svg} size={size} color={appearance.color} label={`${icon.name} at ${size} Pixels`} canBeColorized={icon.canBeColorized} />
-        </div>
-      </section>
+        <section aria-label="Preview" className="relative">
+          <div className={cn("flex min-h-44 items-center justify-center rounded-xl border border-border p-6", surfaceClass(surface))} style={surfaceStyle(surface)}>
+            <SvgPreview svg={pendingSvg ?? icon.svg} size={size} color={appearance.color} label={`${icon.name} at ${size} Pixels`} canBeColorized={icon.canBeColorized} />
+          </div>
+          {canEdit && (
+            <>
+              <input ref={replacementInput} type="file" accept=".svg,image/svg+xml" aria-label="Replace icon SVG" tabIndex={-1} className="sr-only" onChange={replaceFromFile} />
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Repeat2 aria-hidden="true" className="h-4 w-4" />}
+                loading={busy === "replace"}
+                disabled={busy !== null}
+                className="absolute right-3 top-3  gap-1 px-2 text-xs"
+                onClick={() => replacementInput.current?.click()}
+              >
+              </Button>
+            </>
+          )}
+        </section>
 
       <dl aria-label="Icon facts" className="grid grid-rows-[repeat(4,auto)] gap-y-2 text-sm">
         <Fact label="Canvas" value={`${icon.width} × ${icon.height}`} />
@@ -261,12 +306,12 @@ function IconPanel({ projectId, icon, reload, canEdit, folders, idPrefix, purpos
         </p>
       )}
 
-      <DetailsTab icon={icon} canEdit={canEdit} folders={folders} purpose={purpose} onSaved={() => { reload(); onChanged(); }} onTrash={trash} busyAction={busy !== null} onClose={onClose} setFooter={setFooter} />
+      <DetailsTab icon={icon} canEdit={canEdit} folders={folders} purpose={purpose} pendingSvg={pendingSvg} onSaved={() => { setPendingSvg(null); reload(); onChanged(); }} onTrash={trash} busyAction={busy !== null} onClose={onClose} setFooter={setFooter} />
     </div>
   );
 }
 
-function DetailsTab({ icon, canEdit, folders, purpose, onSaved, onTrash, busyAction, onClose, setFooter }: { icon: IconDetail; canEdit: boolean; folders: FolderWithCount[]; purpose: ProjectPurpose; onSaved: () => void; onTrash: () => void; busyAction: boolean; onClose: () => void; setFooter: (footer: ReactNode) => void }) {
+function DetailsTab({ icon, canEdit, folders, purpose, pendingSvg, onSaved, onTrash, busyAction, onClose, setFooter }: { icon: IconDetail; canEdit: boolean; folders: FolderWithCount[]; purpose: ProjectPurpose; pendingSvg: string | null; onSaved: () => void; onTrash: () => void; busyAction: boolean; onClose: () => void; setFooter: (footer: ReactNode) => void }) {
   const { showToast } = useToast();
   const [name, setName] = useState(icon.name);
   const [folderId, setFolderId] = useState(icon.folderId ?? "");
@@ -289,6 +334,7 @@ function DetailsTab({ icon, canEdit, folders, purpose, onSaved, onTrash, busyAct
     ...((folderId || null) !== icon.folderId ? { folderId: folderId || null } : {}),
     ...(parseTags(tagText).join(",") !== icon.tags.join(",") ? { tags: parseTags(tagText) } : {}),
     ...(purpose === "font" && (codepoint.trim().toUpperCase() || null) !== icon.codepoint ? { codepoint: codepoint.trim().toUpperCase() || null } : {}),
+    ...(pendingSvg !== null && pendingSvg !== icon.svg ? { rawSvg: pendingSvg } : {}),
   };
   const changed = Object.keys(patch).length > 0;
 
@@ -312,6 +358,15 @@ function DetailsTab({ icon, canEdit, folders, purpose, onSaved, onTrash, busyAct
     }
   }
 
+  const submitRef = useRef(submit);
+  const trashRef = useRef(onTrash);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    submitRef.current = submit;
+    trashRef.current = onTrash;
+    closeRef.current = onClose;
+  });
+
   // Update footer whenever canEdit or relevant state changes
   useEffect(() => {
     if (!canEdit) {
@@ -321,21 +376,21 @@ function DetailsTab({ icon, canEdit, folders, purpose, onSaved, onTrash, busyAct
 
     setFooter(
       <div className="justify-between flex flex-wrap items-center gap-2 w-full">
-        <button type="button" disabled={busyAction} onClick={onTrash} className="inline-flex items-center gap-1.5 text-sm font-medium text-destructive transition-colors hover:opacity-80 disabled:pointer-events-none disabled:opacity-50">
+        <button type="button" disabled={busyAction} onClick={() => trashRef.current()} className="inline-flex items-center gap-1.5 text-sm font-medium text-destructive transition-colors hover:opacity-80 disabled:pointer-events-none disabled:opacity-50">
           <Trash2 aria-hidden="true" className="h-4 w-4" />
           Move to Trash
         </button>
         <div className="flex gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={() => closeRef.current()}>
             Cancel
           </Button>
-          <Button type="button" variant="primary" loading={busy} disabled={!changed || problem !== null} onClick={submit}>
+          <Button type="button" variant="primary" loading={busy} disabled={!changed || problem !== null} onClick={(event) => submitRef.current(event)}>
             Save Changes
           </Button>
         </div>
       </div>
     );
-  }, [canEdit, changed, problem, busy, busyAction, onTrash, onClose, setFooter, submit]);
+  }, [canEdit, changed, problem, busy, busyAction, setFooter]);
 
   return (
     <div className="space-y-4">

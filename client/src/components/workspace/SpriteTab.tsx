@@ -320,7 +320,7 @@ export default function SpriteTab() {
               {built.ids.length > 10 &&
                 <div className="relative min-w-36 max-w-64 flex-1">
                   <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <input type="search" aria-label="Filter Symbol IDs" placeholder="Search by IDs" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-[#1555E0] focus:shadow-[0_0_0_3px_rgba(21,85,224,0.2)] focus:outline-none" /></div>}
+                  <input type="search" aria-label="Filter Symbol IDs" placeholder="Search by Symbol ID" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-[#1555E0] focus:shadow-[0_0_0_3px_rgba(21,85,224,0.2)] focus:outline-none" /></div>}
             </div>
             <div className="mt-2 max-h-[40vh] overflow-y-auto rounded-xl border border-border py-3 pl-3">
               <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -358,6 +358,7 @@ export default function SpriteTab() {
         open={choosing}
         mode="sprite"
         projectId={project.id}
+        projectPrefix={project.prefix}
         folders={folderList.folders}
         initialIds={
           scopeKind === "selected" ? chosen : scopeKind === "folder" ? [] : null

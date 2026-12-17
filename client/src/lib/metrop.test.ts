@@ -13,6 +13,22 @@ describe("metropToFiles", () => {
     expect(svg.querySelector("path")?.getAttribute("d")).toBe("M1 2L3 4z");
   });
 
+  it("keeps each icon's assigned Unicode codepoint", () => {
+    const files = metropToFiles('<IconProject><Icon Name="agenda-date-range" ASCIIValue="e009" Data="M1 2L3 4z" /><Icon Name="ai-chat" ASCIIValue="E008" Data="M2 3L4 5z" /></IconProject>');
+
+    expect(files.map((file) => file.codepoint)).toEqual(["E009", "E008"]);
+  });
+
+  it("leaves icons without an assigned codepoint for the normal allocator", () => {
+    const files = metropToFiles('<IconProject><Icon Name="home" Data="M1 2L3 4z" /></IconProject>');
+
+    expect(files[0].codepoint).toBeNull();
+  });
+
+  it("rejects codepoints that cannot be used in an icon font", () => {
+    expect(() => metropToFiles('<IconProject><Icon Name="home" ASCIIValue="0041" Data="M1 2L3 4z" /></IconProject>')).toThrow("invalid icon codepoint");
+  });
+
   it("keeps path data as an SVG attribute instead of interpreting it as markup", async () => {
     const files = metropToFiles('<IconProject><Icon Name="safe" Data="M1 2L3 4&amp;5" /></IconProject>');
     const svg = new DOMParser().parseFromString(await readFileText(files[0]), "image/svg+xml");

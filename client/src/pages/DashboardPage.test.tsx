@@ -526,6 +526,13 @@ describe("the top bar", () => {
 });
 
 describe("search", () => {
+  it("advertises Unicode and icon ID search", async () => {
+    renderPage();
+    await screen.findByText("You have no projects yet.");
+    const search = await screen.findByRole("searchbox", { name: /search projects and icons/i });
+    expect(search).toHaveAttribute("placeholder", "Search projects, icons, Unicode or IDs");
+  });
+
   it("searches projects after a short pause and icons from two characters", async () => {
     renderPage();
     await screen.findByText("You have no projects yet.");

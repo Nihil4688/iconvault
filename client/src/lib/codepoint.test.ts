@@ -1,7 +1,7 @@
 // Tests for the codepoint rule and the clipboard helper.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyText } from "./clipboard";
-import { codepointProblem, isFontCodepoint } from "./codepoint";
+import { codepointProblem, codepointSearchTerm, isFontCodepoint } from "./codepoint";
 
 describe("codepoints", () => {
   it("accepts exactly four hex digits from E000 to F8FF", () => {
@@ -18,6 +18,13 @@ describe("codepoints", () => {
     expect(codepointProblem("E00001")).toMatch(/4 hex digits/);
     expect(codepointProblem("0041")).toMatch(/E000 to F8FF/);
     expect(codepointProblem("F0001")).toMatch(/4 hex digits/);
+  });
+
+  it("accepts bare hex, U+ and 0x codepoint searches", () => {
+    expect(codepointSearchTerm(" E001 ")).toBe("E001");
+    expect(codepointSearchTerm("u+e001")).toBe("e001");
+    expect(codepointSearchTerm("0xE001")).toBe("E001");
+    expect(codepointSearchTerm("U+")).toBe("U+");
   });
 });
 

@@ -204,6 +204,15 @@ describe("icons API", () => {
     expect(JSON.parse(form.get("tags") as string)).toEqual(["ui", "nav"]);
   });
 
+  it("sends optional codepoints in upload file order", async () => {
+    const calls = intercept();
+    const files = [new File(["<svg/>"], "a.svg"), new File(["<svg/>"], "b.svg")];
+    await icons.uploadIcons("p1", files, { codepoints: ["E009", null] });
+
+    const form = last(calls).data as FormData;
+    expect(JSON.parse(form.get("codepoints") as string)).toEqual(["E009", null]);
+  });
+
   it("uploads with defaults: root folder, rename, optimize, no tags", async () => {
     const calls = intercept();
     await icons.uploadIcons("p1", [new File(["<svg/>"], "a.svg")]);
