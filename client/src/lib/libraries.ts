@@ -11,12 +11,23 @@ export const GENERAL = "general";
 
 export type LibraryGroup = { id: string; name: string; items: ProjectSummary[]; group: ProjectGroup | null };
 
-// A public library of one's own is listed twice on purpose: in My libraries and in Community, where its status is switched. A public one shared by name is in both Shared and Community.
+// "My projects" in Community: your own Community libraries from every group and General, in one place, so you can find and update what you contributed. It sits above the groups and is not a real group.
+export const MY_PROJECTS = "my-projects";
+
+export function myCommunityProjects(projects: ProjectSummary[], userId: string): LibraryGroup {
+  return { id: MY_PROJECTS, name: "My projects", items: userId ? projects.filter((project) => isCommunity(project) && project.owner.id === userId) : [], group: null };
+}
+
+// Community holds the Sync Community libraries (everyone in the organization). A Community library of one's own is listed twice on purpose: in My libraries and in Community. One also shared by name is in both Shared and Community.
+export function isCommunity(project: Pick<ProjectSummary, "visibility">): boolean {
+  return project.visibility === "organization";
+}
+
 export function inCategory(project: ProjectSummary, category: LibraryCategory, userId: string): boolean {
   const mine = project.owner.id === userId;
   if (category === "mine") return mine;
-  if (category === "community") return project.visibility === "public";
-  return !mine && (project.sharedWithMe || project.visibility === "organization");
+  if (category === "community") return isCommunity(project);
+  return !mine && project.sharedWithMe;
 }
 
 // The groups of one category: your own groups first, then other people's, then General. Your own empty groups are kept in My libraries only.

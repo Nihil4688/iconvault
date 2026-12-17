@@ -1,4 +1,4 @@
-// The New library box: name, description, prefix, accent colour, type (fixed once created) and group. The group is picked from a dropdown; the + button next to it makes a new group straight away and picks it. A library starts as a private draft. A server error is shown inside the box and nothing closes.
+// The New library box: name, description, prefix, accent colour, type (fixed once created) and group. The group is picked from a dropdown; the + button next to it makes a new group straight away and picks it. A library starts published and private (only you), so it can be shared at once. A server error is shown inside the box and nothing closes.
 import { Check, Info, LayoutGrid, Plus, Type, X } from "lucide-react";
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createProject, createProjectGroup } from "../../api/projects";
@@ -125,7 +125,6 @@ function NewLibraryForm({ groups, defaultGroupId, takenNames = [], onClose, onCr
         color,
         purpose,
         visibility: "private",
-        isArchived: true,
         ...(group ? { groupId: group } : {}),
       });
       onCreated(created);
@@ -244,7 +243,7 @@ function NewLibraryForm({ groups, defaultGroupId, takenNames = [], onClose, onCr
 
       <p className="flex items-center gap-2.5 rounded-lg bg-primary/10 px-3 py-2.5 text-[13px]">
         <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
-        Starts as a private draft. Publish it when it is ready, then share it.
+        Only you can see it until you share it.
       </p>
       {error && (
         <p role="alert" className="text-sm font-medium text-destructive">

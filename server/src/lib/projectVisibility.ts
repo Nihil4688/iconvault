@@ -6,7 +6,7 @@ import type { SignedInActor } from "./http.js";
 export function visibleProjectsFilter(actor: SignedInActor): Record<string, unknown> {
   if (actor.isAdmin) return {};
   const me = new mongoose.Types.ObjectId(actor.id);
-  const open: Record<string, unknown>[] = [{ visibility: "public" }, { "shares.userId": me }];
+  const open: Record<string, unknown>[] = [{ "shares.userId": me }];
   if (actor.organizationId) open.push({ visibility: "organization", organizationId: new mongoose.Types.ObjectId(actor.organizationId) });
   return { $or: [{ ownerId: me }, { isArchived: { $ne: true }, $or: open }] };
 }

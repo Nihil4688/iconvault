@@ -6,7 +6,155 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
-## 2026-12-17: Speed up focus on replaced icons
+## 2026-12-17: "Public" removed completely (no backward compatibility)
+
+- **Branch:** `share-module`
+- **What changed:**
+  - `public` is gone from the Project model, the types, the permission rule, the visibility filter, the admin count, and the app ("Public (no longer offered)" choices, labels and badge).
+  - The move script (`move-public-to-sync-community.ts` and `npm run move:sync-community`) is deleted.
+  - Not changed: the list API's `scope=public` name, which only means "the Community list".
+  - The sprite/font rule that didn't keep a "selected icons" download as a version for public libraries now applies to Sync Community libraries, which took public's place.
+  - `seed-demo` puts its made-up users in a demo organization and makes Sync Community libraries instead of public ones.
+- **Tests:**
+  - Every test user now belongs to one harness organization by default (`organizationId: null` for none).
+  - Test setups that made "public" libraries make Sync Community ones.
+  - `makeLegacyPublic` is replaced by `makeCommunity`.
+  - The permission unit tests use a Community library.
+  - The client tests' "public" fixtures are now "organization"; the old-public Share box test is removed.
+- **Why:** requested by the user: the app is in development and nobody uses it, so no backward compatibility anywhere.
+- **Heads-up:** any library still saved as `public` in a database is no longer recognised. It shows to nobody but its owner and admins, and changing its settings may fail validation. The user said they don't need these kept.
+- **Committed:** no.
+
+## 2026-12-17: Draft is for Community only; "Edit in Draft"; "My projects" on the Community page
+
+- **Branch:** `share-module`
+- **What changed:**
+  - **Server rule:** a private library is never a draft.
+    - Asking for a draft on a private library (create or update) is refused with "Only a Sync Community library can be a draft.".
+    - Making a library private ends its draft.
+    - The MCP `update_project` text says so.
+  - **Card menu:**
+    - A private library has no Publish / Move to Draft.
+    - A published Community library has "Edit in Draft": it becomes a draft, hidden from Sync Community and from people it is shared with, and the library opens so it can be changed. The toast says it is hidden until published.
+    - A Community draft has "Publish".
+    - The card line for a draft reads "Draft · hidden from Sync Community".
+  - **Settings, Danger Zone:** the Move to Draft / Publish row only shows for Community libraries.
+  - **Community page:** starts with a "My projects" group (your own Community libraries from every group and General), which folds like the others and has View all. `MY_PROJECTS` and `myCommunityProjects` are in `client/src/lib/libraries.ts`.
+  - Existing private drafts are left as they are: the user will delete them (test app).
+- **Why:** requested by the user. Private libraries are only seen by their owner, so Draft only matters in Community; while the owner edits, others shouldn't see half-done work (the user chose "hidden until republished").
+- **Main files:**
+  - Server: `services/projectService.ts`, `routes/mcpTools.ts`, and the tests `db/projects`, `db/sharing` and `db/adminProjects`.
+  - Client: `components/projects/ProjectCard.tsx`, `components/workspace/SettingsTab.tsx`, `components/workspace/ProjectHeader.tsx`, `pages/DashboardPage.tsx`, `lib/libraries.ts`, and their tests.
+  - The three Settings draft tests in `TrashSettings.test.tsx` were already failing before today (they looked for old button names). They now test the new rule.
+- **Committed:** no.
+
+## 2026-12-17: No Draft / Published switch on cards; new libraries start published
+
+- **Branch:** `share-module`
+- **What changed:**
+  - The Draft / Published switch at the bottom of your own cards in Community is gone. Publish / Move to Draft stays in the card's three-dot menu (owners and admins): a draft shows "Publish", a published library shows "Move to Draft".
+  - The New library box no longer asks for a draft: a new library is created published and private (only the owner sees it), so Share works straight away. The box's note now says "Only you can see it until you share it."; the toast no longer says "as a draft".
+  - Draft still exists (menu, status filter, Settings), and existing drafts are unchanged. Whether to drop drafts altogether is open (see FUTURE_WORKS.md).
+- **Why:** requested by the user: a private library is only visible to its owner, so starting as a draft added nothing.
+- **Main files:** `client/src/components/projects/ProjectCard.tsx`, `client/src/components/projects/NewLibraryDialog.tsx`, `client/src/pages/DashboardPage.tsx`, `client/src/pages/DashboardPage.test.tsx`.
+- **Committed:** no.
+
+## 2026-12-17: "My projects" under Community in the sidebar
+
+- **Branch:** `share-module`
+- **What changed:**
+  - The Community section in the sidebar starts with one "My projects" dropdown: an arrow, the words "My projects" and a count.
+  - Opening it lists every Community library you own (Sync Community, and any still public from before), from all groups and General, by name only, A to Z.
+  - Each name opens the library. No photos or icons.
+  - Open or closed is remembered in this browser (`libraryNav:myProjectsOpen`); it starts closed.
+  - It is hidden when you have no Community libraries, or when Community is folded away.
+  - A first try put arrows on each Community group instead; the user did not want that, and it was removed before being committed.
+- **Why:** requested by the user, so people who contributed libraries to Community can find and update them.
+- **Main files:** `client/src/components/projects/LibraryNav.tsx` (new `userId` prop), `client/src/pages/DashboardPage.tsx`.
+- **Tested:**
+  - 1 new home screen test, which passes.
+  - Type check and lint pass.
+  - On this run 3 other home screen tests failed on 1-second waits while Windows Explorer held the CPU at 100%. The same tests passed earlier today, so the slowness is the likely cause; not yet confirmed.
+  - Not checked in a browser yet, for the same reason.
+- **Committed:** no.
+
+## 2026-12-17: Removed "Allow editors to share this library"
+
+- **Branch:** `share-module`
+- **What changed:** the checkbox is gone from the Share box, and so is the per-library setting behind it. Every library follows one rule, `EDITORS_CAN_SHARE` in `server/src/lib/permissions.ts` (true: editors can add people, never remove them or change their access). The `allowEditorSharing` field was removed from the Project model, the sharing API (`PATCH /api/projects/:id/sharing` now refuses it), the sharing reply and the client types. Libraries that had it turned off in the database now follow the app-wide rule; the leftover field is ignored.
+- **Why:** requested by the user.
+- **Main files:** server `lib/permissions.ts`, `lib/validation.ts`, `models/Project.ts`, `services/sharingService.ts`, `services/projectService.ts`, `routes/sharingRoutes.ts`, `README.md`; client `components/projects/SharingPanel.tsx`, `api/types.ts`, `api/sharing.ts`.
+- **Tested:** permission and validation unit tests (50 pass); Share box and sharing database tests updated.
+- **Committed:** no.
+
+## 2026-12-17: After New library, open its group and point at it
+
+- **Branch:** `share-module`
+- **What changed:**
+  - New library already started on the group you were looking at (your own groups).
+  - After creating, the home screen now opens that group in My libraries (General when none) instead of the whole My libraries list.
+  - Search, type and status filters are cleared so nothing hides it; the group is expanded.
+  - The new card scrolls into view with a blue ring for 5 seconds, and is shown even past the first page.
+  - The message names the group: "Created “X” in “Payments” as a draft." (a group made with + inside the box, before the list reloads, is not named).
+- **Why:** requested by the user.
+- **Main files:** `client/src/pages/DashboardPage.tsx`, `client/src/components/projects/ProjectCard.tsx` (`fresh` prop).
+- **Tested:** 2 new home screen tests and 1 updated; all 38 pass. Checked in a browser with made-up data: created "Refund Icons" from the "Payments" group, which stayed open with the new card first and ringed.
+- **Committed:** no.
+
+## 2026-12-17: Sync Community replaces Public; invited people can edit
+
+- **Branch:** `share-module`
+- **Why:** requested by the user. IconVault is internal and everyone signs in with a Microsoft work account, so the organization-wide choice replaces Public.
+- **Share box, General Access:**
+  - "Everyone at <organization>" is now **Sync Community**: view only. A green "Only view" pill replaces the role dropdown.
+  - **Public is removed.** A library still public from before shows "Public (no longer offered)" until its owner changes it.
+  - A line under the dropdown explains the current choice.
+  - People invited by name can now be **Can view or Can edit on every library**, "Only people invited" included. Before, private libraries were view only. "Allow editors to share" now shows for private libraries too.
+- **Fix:** in the Share box, a click outside the people search closes its suggestions and keeps the typed text.
+- **Community** now lists Sync Community libraries, plus any still public from before; "Shared" lists only libraries shared by name.
+  - Card menu: "Make Public" is now "Share with Sync Community", with the same Community group dropdown and General as the default.
+  - The card says "Sync Community · view only"; the badge reads "Sync Community" in green.
+  - Settings and Edit Details offer "Sync Community" instead of Public.
+  - The admin totals and landing page wording are updated.
+- **Server:**
+  - New and updated libraries accept only `private` or `organization`; public is refused (validation, MCP tools).
+  - `organizationRole` accepts only "viewer", and an old "editor" role counts as viewer (`permissions.ts`).
+  - `allowsEditors` is now always true.
+  - A new library created as `organization` gets the owner's organization.
+  - Community (`scope=public`) and Community groups mean Sync Community plus old public libraries, filtered to what the person can see.
+- **Existing data:** new script `npm run move:sync-community` (counts only) / `-- --confirm`. (Deleted later the same day, see "Public removed completely".)
+  - Moves public libraries to Sync Community; owners with no organization go to "Only people invited".
+  - Turns every saved organization "Can edit" into "Can view".
+  - **Not run on any database.**
+- **Main files:**
+  - Client: `components/projects/SharingPanel.tsx`, `VisibilityDialog.tsx`, `ProjectCard.tsx`, `ProjectBadges.tsx`, `ProjectFormDialog.tsx`, `workspace/SettingsTab.tsx`, `workspace/ProjectHeader.tsx`, `lib/libraries.ts`, `pages/DashboardPage.tsx`, `admin/AdminStats.tsx`, `pages/LandingPage.tsx`.
+  - Server: `lib/permissions.ts`, `lib/validation.ts`, `services/projectService.ts`, `services/adminService.ts`, `routes/mcpTools.ts`, `scripts/move-public-to-sync-community.ts`, `package.json`.
+- **Tests:** Share box, home screen, permission, validation, sharing and project tests updated to the new rules.
+  - The DB test harness turns a test's "create public" into a private library given the old public setting, since the API refuses public.
+  - Server: the same 50 old failures as before, no new ones.
+  - App: no new failures. The one header test that fails also fails without these changes.
+  - Checked in a browser with made-up users in one made-up organization.
+- **Committed:** no.
+
+## 2026-12-17: Sidebar sections fold away, counts in coloured circles
+
+- **Branch:** `share-module`
+- **What changed:** in the home screen sidebar, My libraries, Shared and Community each have an arrow on the right that hides or shows their groups (and, for My libraries, "New group"). The choice is remembered in this browser (`libraryNav:collapsed` in local storage). Clicking the section name still opens it. Each section's count now sits right after its name in a coloured circle: blue for My libraries, violet for Shared, green for Community (the same colours as the access badges).
+- **Why:** requested by the user.
+- **Main file:** `client/src/components/projects/LibraryNav.tsx`.
+- **Tested:** 1 new home screen test (fold, remembered after reopening, count in a circle); all 36 home screen tests pass. Checked in a browser with made-up data, including after a reload.
+- **Committed:** no.
+
+## 2026-12-17: Choose a Community group when making a library public
+
+- **Branch:** `share-module`
+- **What changed:** the "Make library public" box has a "Community group" dropdown listing every group already in Community (a group that holds at least one public library that isn't archived), with who made it and how many public libraries it has. It starts on "General (no group)", as the user asked: making a library public moves it to General unless a group is picked. Picking another person's group puts your library in it in Community; the group stays theirs (they rename or delete it). Making a library private has no dropdown.
+- **Rules (server):** a library may join someone else's group only if the library is public and the group is already in Community; a private library gets "Only a public library can join a group someone else made." When such a library goes private or is archived, it leaves that group and goes to General, because the group's owner could no longer see it. Deleting a group now sends everyone's libraries in it to General, not just the owner's.
+- **Server:** new `GET /api/projects/groups/community`; `updateProject` and `deleteProjectGroup` in `services/projectService.ts`; route in `routes/projectRoutes.ts`.
+- **Client:** new `components/projects/VisibilityDialog.tsx` (replaces the confirm box in `pages/DashboardPage.tsx`); `listCommunityGroups` in `api/projects.ts`; `CommunityGroup` in `api/types.ts`. Toast: "“X” is now public, in “Group”." or "…, in General."
+- **Why:** requested by the user.
+- **Tested:** 2 new home screen tests (dropdown, default General, picking a group, private has none) and the old one updated; 1 database test (list, refusals, joining, leaving when private, group deleted). Checked in a browser with two made-up users: the list showed only the groups in Community, and the library appeared in the other user's group in Community.
+- **Committed:** no.
 
 - **What changed:** Focus navigation now requests only the destination folder's icon count (up to the existing display cap) instead of always requesting 1,000 icons. A shimmer loading state appears during the jump until the replaced icon is ready.
 - **Why:** The user reported the navigation felt slow and asked for loading feedback.

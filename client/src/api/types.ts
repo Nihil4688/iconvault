@@ -1,8 +1,8 @@
 // Shapes returned by the server for projects, folders and icons. Dates arrive as ISO strings.
 
 export type ProjectPurpose = "sprite" | "font";
-// private: only the people it is shared with. organization: also everyone in the owner's organization. public: anyone signed in can view it.
-export type ProjectVisibility = "public" | "organization" | "private";
+// private: only the people it is shared with. organization (Sync Community): also everyone in the owner's organization, view only.
+export type ProjectVisibility = "organization" | "private";
 export type ShareRole = "viewer" | "editor";
 export type ProjectCreationSource = "manual" | "mcp";
 export type DuplicateStrategy = "rename" | "replace" | "skip";
@@ -31,18 +31,20 @@ export type ProjectSharing = {
   organizationRole: ShareRole;
   // The owner's organization; null when the owner has none.
   organization: Organization | null;
-  allowEditorSharing: boolean;
   owner: Person | null;
   people: Array<Person & { role: ShareRole; addedBy: string | null; addedAt: string }>;
   access: ProjectAccess;
 };
 
-export type UpdateSharingInput = { visibility?: ProjectVisibility; organizationRole?: ShareRole; allowEditorSharing?: boolean };
+export type UpdateSharingInput = { visibility?: ProjectVisibility; organizationRole?: ShareRole };
 
 export type SampleIcon = { id: string; name: string; svg: string };
 
 export type ProjectOwner = { id: string; displayName: string; email?: string };
 export type ProjectGroup = { id: string; name: string; projectCount: number; canManage: boolean };
+
+// A group shown in Community (it holds at least one Sync Community library), with who made it. `projectCount` counts its Sync Community libraries.
+export type CommunityGroup = { id: string; name: string; ownerName: string; projectCount: number; mine: boolean };
 
 export type ProjectSummary = {
   id: string;

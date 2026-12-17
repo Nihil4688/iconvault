@@ -11,6 +11,7 @@ import ApiToken from "../../src/models/ApiToken.js";
 import Folder from "../../src/models/Folder.js";
 import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
+import Organization from "../../src/models/Organization.js";
 import Project from "../../src/models/Project.js";
 import User from "../../src/models/User.js";
 
@@ -40,11 +41,14 @@ export async function startHarness() {
 
   const adminEmails: string[] = [];
   let counter = 0;
+  // Everyone made here belongs to one organization unless a test names another, so Sync Community libraries are seen by the other test users, as at work.
+  const organization = await Organization.create({ provider: "microsoft", externalId: `harness-${dbName}`, name: "harness.example.test" });
 
-  async function makeUser(label: string, options: { admin?: boolean; organizationId?: string } = {}): Promise<TestUser> {
+  // `organizationId: null` makes someone outside every organization.
+  async function makeUser(label: string, options: { admin?: boolean; organizationId?: string | null } = {}): Promise<TestUser> {
     counter += 1;
     const email = `${label}-${counter}@example.test`;
-    const user = await User.create({ provider: "google", providerId: `${label}-${counter}`, email, emailVerified: true, displayName: label, ...(options.organizationId ? { organizationId: options.organizationId } : {}) });
+    const user = await User.create({ provider: "google", providerId: `${label}-${counter}`, email, emailVerified: true, displayName: label, organizationId: options.organizationId === undefined ? organization._id : options.organizationId });
     if (options.admin) {
       adminEmails.push(email);
       process.env.ADMIN_EMAILS = adminEmails.join(",");
@@ -54,6 +58,10 @@ export async function startHarness() {
   }
 
   async function call(token: string | null, method: string, path: string, body?: unknown): Promise<Reply> {
+    return send(token, method, path, body);
+  }
+
+  async function send(token: string | null, method: string, path: string, body?: unknown): Promise<Reply> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     let payload: BodyInit | undefined;
@@ -74,6 +82,13 @@ export async function startHarness() {
     return { status: res.status, body: parsed, headers: res.headers, raw: res };
   }
 
+  // Shares a library with Sync Community (its owner's organization) straight in the test database, for tests that need a Community library in a state the API would not make in one step.
+  async function makeCommunity(projectId: string): Promise<void> {
+    const project = await Project.findById(projectId).select({ ownerId: 1 }).lean();
+    const owner = project ? await User.findById(project.ownerId).select({ organizationId: 1 }).lean() : null;
+    await Project.updateOne({ _id: projectId }, { $set: { visibility: "organization", organizationId: owner?.organizationId ?? null } });
+  }
+
   async function stop() {
     assert.match(mongoose.connection.name, /^svg-compiler-test-/);
     await new Promise((resolve) => server.close(resolve));
@@ -81,7 +96,7 @@ export async function startHarness() {
     await mongoose.disconnect();
   }
 
-  return { baseUrl, makeUser, call, stop };
+  return { baseUrl, makeUser, call, makeCommunity, stop };
 }
 
 export const SVG = (inner = '<path d="M2 2h20v20H2z"/>', extra = "") =>

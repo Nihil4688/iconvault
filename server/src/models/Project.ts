@@ -2,7 +2,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 
 export const PROJECT_PURPOSES = ["sprite", "font"] as const;
-export const PROJECT_VISIBILITIES = ["public", "organization", "private"] as const;
+export const PROJECT_VISIBILITIES = ["organization", "private"] as const;
 export const SHARE_ROLES = ["viewer", "editor"] as const;
 // Most people one project can be shared with.
 export const MAX_SHARES = 200;
@@ -87,11 +87,6 @@ export const projectSchema = new Schema(
     shares: {
       type: [shareSchema],
       default: [],
-    },
-    // Whether editors may add people. Null follows the app's default (EDITORS_CAN_SHARE_BY_DEFAULT).
-    allowEditorSharing: {
-      type: Boolean,
-      default: null,
     },
     createdVia: {
       type: String,

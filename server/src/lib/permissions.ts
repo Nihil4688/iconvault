@@ -18,12 +18,11 @@ export type ShareRole = "viewer" | "editor";
 
 export type ProjectAccessInfo = {
   ownerId: unknown;
-  visibility: "public" | "organization" | "private";
+  visibility: "organization" | "private";
   isArchived?: boolean;
   organizationId?: unknown;
   organizationRole?: ShareRole | null;
   shares?: readonly { userId: unknown; role: ShareRole }[] | null;
-  allowEditorSharing?: boolean | null;
 };
 
 export type AccessFlags = {
@@ -35,20 +34,16 @@ export type AccessFlags = {
   canManage: boolean;
 };
 
-// Whether editors may add people, for every project whose owner has not chosen. Set to false to let only owners and admins share.
-export const EDITORS_CAN_SHARE_BY_DEFAULT = true;
-
-export function editorsCanShare(project: Pick<ProjectAccessInfo, "allowEditorSharing">): boolean {
-  return project.allowEditorSharing ?? EDITORS_CAN_SHARE_BY_DEFAULT;
-}
+// Whether editors may add people (never remove them or change their access). One rule for every library; false would let only owners and admins share.
+export const EDITORS_CAN_SHARE = true;
 
 function isOwner(actor: NonNullable<Actor>, project: ProjectAccessInfo): boolean {
   return project.ownerId != null && String(project.ownerId) === String(actor.id);
 }
 
-// Whether people can be editors of this project. A role saved earlier is kept, and counts again when the project stops being private.
-export function allowsEditors(project: Pick<ProjectAccessInfo, "visibility">): boolean {
-  return project.visibility !== "private";
+// Whether people added by name can be editors of this project. Since 2026-12-17 they can on every library, "Only people invited" included.
+export function allowsEditors(_project: Pick<ProjectAccessInfo, "visibility">): boolean {
+  return true;
 }
 
 // The role sharing gives the actor; null when the project is not open to them. Owners and admins are handled by the callers.
@@ -58,9 +53,9 @@ function sharedRole(actor: NonNullable<Actor>, project: ProjectAccessInfo): Shar
   const share = project.shares?.find((item) => String(item.userId) === String(actor.id));
   if (share) roles.push(share.role);
   if (project.visibility === "organization" && actor.organizationId && project.organizationId != null && String(project.organizationId) === String(actor.organizationId)) {
-    roles.push(project.organizationRole ?? "viewer");
+    // Sync Community (the whole organization) is view only, whatever role was saved before.
+    roles.push("viewer");
   }
-  if (project.visibility === "public") roles.push("viewer");
   if (roles.includes("editor") && allowsEditors(project)) return "editor";
   return roles.length > 0 ? "viewer" : null;
 }
@@ -85,7 +80,7 @@ export function canEdit(actor: Actor, project: ProjectAccessInfo | null | undefi
 // Add people to the project and see who has access. Changing or removing people and general access need canManage.
 export function canShare(actor: Actor, project: ProjectAccessInfo | null | undefined): boolean {
   if (!actor || !project) return false;
-  return canManage(actor, project) || (canEdit(actor, project) && editorsCanShare(project));
+  return canManage(actor, project) || (EDITORS_CAN_SHARE && canEdit(actor, project));
 }
 
 // Change the project itself: rename, general access, archive, delete, transfer.

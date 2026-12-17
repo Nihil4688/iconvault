@@ -42,7 +42,7 @@ export default function ProjectHeader({ project, actionsRef, onSharingChanged }:
   const navigate = useNavigate();
   const crumbSlot = useContext(HeaderSlotContext);
   const isOwned = project.owner.id === currentUser?.id;
-  const dashboardTab = isOwned ? "mine" : project.visibility === "public" ? "community" : "shared";
+  const dashboardTab = isOwned ? "mine" : project.visibility === "organization" ? "community" : "shared";
   const dashboardGroup = isOwned ? project.groupId ?? GENERAL : GENERAL;
 
   async function publish() {
@@ -128,7 +128,7 @@ export default function ProjectHeader({ project, actionsRef, onSharingChanged }:
         </nav>
 
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 lg:ml-0">
-          {/* New libraries start as drafts, which cannot be shared yet, so publishing takes the place of sharing. */}
+          {/* A draft (only ever a Community library) is hidden while its owner changes it, so publishing takes the place of sharing. */}
           {project.isArchived && project.access.canManage && (
             <Button icon={<Check aria-hidden="true" className="h-4 w-4" />} loading={publishing} onClick={() => void publish()}>
               Publish

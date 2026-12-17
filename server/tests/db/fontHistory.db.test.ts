@@ -59,7 +59,7 @@ describe("font build history (HTTP, throwaway database)", { skip: hasDatabase ? 
     const privateList = await builds(owner.token, privateProject.id);
     assert.equal(privateList.body.builds.length, 1);
 
-    const publicProject = await makeProject("public");
+    const publicProject = await makeProject("organization");
     const publicIconId = (await h.call(owner.token, "GET", `/api/projects/${publicProject.id}/icons`)).body.icons[0].id;
     await download(owner.token, publicProject.id, { scope: "selected", iconIds: [publicIconId] });
     assert.equal((await builds(owner.token, publicProject.id)).body.builds.length, 0);
@@ -106,7 +106,7 @@ describe("font build history (HTTP, throwaway database)", { skip: hasDatabase ? 
   });
 
   it("does not keep a viewer's download, but lets a viewer of a public project list and download kept builds", async () => {
-    const p = await makeProject("public");
+    const p = await makeProject("organization");
     await download(owner.token, p.id, { fontName: "Mine" });
     const viewerDownload = await download(other.token, p.id, { fontName: "Theirs" });
     assert.equal(viewerDownload.status, 200);
@@ -125,7 +125,7 @@ describe("font build history (HTTP, throwaway database)", { skip: hasDatabase ? 
   });
 
   it("deletes a build for editors only, and a build id from another project is not found", async () => {
-    const p = await makeProject("public");
+    const p = await makeProject("organization");
     const q = await makeProject();
     await download(owner.token, p.id, { fontName: "Gone" });
     await download(owner.token, q.id, { fontName: "Elsewhere" });

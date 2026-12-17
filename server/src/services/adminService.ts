@@ -123,7 +123,7 @@ export async function adminStats() {
     User.countDocuments({ provider: "microsoft" }),
     Project.countDocuments({}),
     Project.countDocuments({ purpose: "sprite" }),
-    Project.countDocuments({ visibility: "public" }),
+    Project.countDocuments({ visibility: "organization" }),
     Project.countDocuments({ isArchived: true }),
     Icon.countDocuments({ deletedAt: null }),
     mongoose.connection.collection("font_builds").countDocuments({}),

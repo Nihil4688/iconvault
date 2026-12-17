@@ -9,7 +9,7 @@ export async function getSharing(projectId: string): Promise<ProjectSharing> {
   return data;
 }
 
-// General access and whether editors may share. Owner or admin only.
+// General access. Owner or admin only.
 export async function updateSharing(projectId: string, input: UpdateSharingInput): Promise<ProjectSharing> {
   const { data } = await http.patch<ProjectSharing>(base(projectId), input);
   return data;

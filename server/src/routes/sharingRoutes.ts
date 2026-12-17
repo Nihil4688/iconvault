@@ -19,19 +19,19 @@ router.get("/:projectId/sharing", async (req, res) => {
   res.json(await getSharing(await loadProject(actor, req.params.projectId, "view"), actor));
 });
 
-// General access and whether editors may share. Owner or admin only.
+// General access. Owner or admin only.
 router.patch("/:projectId/sharing", async (req, res) => {
   const actor = actorOf(req);
   const input = updateSharingSchema.parse(req.body ?? {});
   const project = await loadProject(actor, req.params.projectId, "manage");
-  const before = { visibility: project.visibility, organizationRole: project.organizationRole, allowEditorSharing: project.allowEditorSharing };
+  const before = { visibility: project.visibility, organizationRole: project.organizationRole };
   const updated = await updateSharing(project, input);
   const changes = Object.fromEntries((Object.keys(input) as (keyof typeof before)[]).filter((key) => before[key] !== updated[key]).map((key) => [key, { before: before[key], after: updated[key] }]));
   if (Object.keys(changes).length > 0) await recordRequestActivity(req, updated, { ...about(updated), actionDone: "update", changes, details: { changedFields: Object.keys(changes) } });
   res.json(await getSharing(updated, actor));
 });
 
-// Adds people. The owner, admins and (when allowed) editors.
+// Adds people. The owner, admins and editors (EDITORS_CAN_SHARE).
 router.post("/:projectId/sharing/people", async (req, res) => {
   const actor = actorOf(req);
   const input = addPeopleSchema.parse(req.body ?? {});

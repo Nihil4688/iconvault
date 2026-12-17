@@ -1,5 +1,5 @@
 // The Project Settings section, laid out like Icon Vault's: a card with the project's settings (type shown but fixed, name, description, prefix, accent colour, who can see it) and its primary action, Save settings, at the top; a card to export the whole project; a card of usage snippets to copy; and a danger zone (archive, transfer for admins, delete). Only the owner (or an admin) can change settings; everyone else sees them read-only.
-import { Building2, Archive, ArchiveRestore, BookOpen, Copy, Download, FileArchive, Globe, Lock, Save, Trash2, Type, UserCog, Shapes } from "lucide-react";
+import { Archive, ArchiveRestore, BookOpen, Copy, Download, FileArchive, Lock, Save, Trash2, Type, UserCog, Users, Shapes } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useNavigate } from "react-router-dom";
 import { deleteProject, exportProject, listProjectGroups, updateProject } from "../../api/projects";
@@ -9,6 +9,7 @@ import { useToast } from "../../context/ToastContext";
 import { useWorkspace } from "../../context/workspaceContext";
 import { copyText } from "../../lib/clipboard";
 import { formatDate, pluralize } from "../../lib/format";
+import { isCommunity } from "../../lib/libraries";
 import { PROJECT_COLORS, validateProjectForm, type ProjectFormErrors } from "../../lib/projectForm";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
 import TransferProjectDialog from "../admin/TransferProjectDialog";
@@ -248,9 +249,7 @@ export default function SettingsTab() {
               disabled={!canManage}
               options={[
                 { value: "private", label: "Private Library", description: "Only the owner, administrators and people it is shared with.", icon: <Lock aria-hidden="true" className="h-4 w-4" /> },
-                { value: "public", label: "Public Library", description: "Anyone signed in can view it and copy icons.", icon: <Globe aria-hidden="true" className="h-4 w-4" /> },
-                // Chosen in the Share box; listed here only while it is the current choice.
-                ...(project.visibility === "organization" ? [{ value: "organization" as const, label: "Organization Library", description: "Everyone in the owner's organization. Set the details with Share.", icon: <Building2 aria-hidden="true" className="h-4 w-4" /> }] : []),
+                { value: "organization", label: "Sync Community", description: "Listed in Community for everyone in the organization, view only.", icon: <Users aria-hidden="true" className="h-4 w-4" /> },
               ]}
             />
           </div>
@@ -309,12 +308,15 @@ export default function SettingsTab() {
           <h2 id="settings-danger" className="text-lg font-semibold text-destructive">
             Danger Zone
           </h2>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="max-w-md text-sm text-muted-foreground">{project.isArchived ? "This library is a draft: only you can open it. Publish it to share it again." : "Only you can open a draft. People it is shared with lose access until you publish it again. Nothing is deleted."}</p>
-            <Button onClick={toggleArchive} loading={busy} icon={project.isArchived ? <ArchiveRestore aria-hidden="true" className="h-4 w-4" /> : <Archive aria-hidden="true" className="h-4 w-4" />}>
-              {project.isArchived ? "Publish" : "Move to Draft"}
-            </Button>
-          </div>
+          {/* Draft is for Community only; a private library is only seen by its owner. */}
+          {isCommunity(project) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-md text-sm text-muted-foreground">{project.isArchived ? "This library is a draft: hidden from Sync Community and the people it is shared with. Publish it when your changes are ready." : "Move it to Draft while you change it: it is hidden from Sync Community and the people it is shared with until you publish it again. Nothing is deleted."}</p>
+              <Button onClick={toggleArchive} loading={busy} icon={project.isArchived ? <ArchiveRestore aria-hidden="true" className="h-4 w-4" /> : <Archive aria-hidden="true" className="h-4 w-4" />}>
+                {project.isArchived ? "Publish" : "Move to Draft"}
+              </Button>
+            </div>
+          )}
           {isAdmin && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
               <p className="max-w-md text-sm text-muted-foreground">As an administrator you can move this library to another user.</p>

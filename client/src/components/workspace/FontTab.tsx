@@ -170,7 +170,7 @@ export default function FontTab() {
   }
 
   function requestDownload() {
-    if (canEdit && project.visibility !== "public" && scopeKind === "selected") {
+    if (canEdit && project.visibility !== "organization" && scopeKind === "selected") {
       setSaveVersionPromptOpen(true);
       return;
     }

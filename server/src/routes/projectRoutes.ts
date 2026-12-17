@@ -15,7 +15,7 @@ import { MAX_STORED_SPRITE_BYTES } from "../models/SpriteBuild.js";
 import { buildFont, iconsForFont, zipFontBuild } from "../services/fontService.js";
 import { exportProject, importProject } from "../services/projectArchive.js";
 import { buildProjectSprite } from "../services/spriteService.js";
-import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listProjectGroups, listProjects, reorderProjectGroups, updateProject, updateProjectGroup } from "../services/projectService.js";
+import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listCommunityGroups, listProjectGroups, listProjects, reorderProjectGroups, updateProject, updateProjectGroup } from "../services/projectService.js";
 import { recordRequestActivity } from "../services/activityLogService.js";
 import { changeStartCodepoint } from "../services/codepointService.js";
 
@@ -38,6 +38,11 @@ router.get("/", async (req, res) => {
 
 router.get("/groups", async (req, res) => {
   res.json({ groups: await listProjectGroups(actorOf(req)) });
+});
+
+// Groups that hold a public library, for choosing one when a library is made public.
+router.get("/groups/community", async (req, res) => {
+  res.json({ groups: await listCommunityGroups(actorOf(req)) });
 });
 
 router.post("/groups", async (req, res) => {
@@ -202,11 +207,11 @@ router.post("/:projectId/font/download", heavyLimit, async (req, res) => {
   const icons = await iconsForFont(project._id, input);
   const build = await buildFont(project._id, icons, input);
   const zip = zipFontBuild(build);
-  // Selected-icon downloads are kept only for private projects. Public and private packages
+  // Selected-icon downloads are not kept for Sync Community libraries. Other packages
   // are otherwise recorded once per package fingerprint; rebuilding without package changes adds nothing.
   const outputOptions = (({ scope: _scope, folderId: _folderId, iconIds: _iconIds, ...options }: typeof input) => options)(input);
   const fingerprint = createHash("sha256").update(JSON.stringify({ input: outputOptions, icons, css: build.css, codepoints: build.codepoints })).digest("hex");
-  const keep = canEdit(actor, project) && !(project.visibility === "public" && input.scope === "selected") && !(input.scope === "selected" && saveAsVersion === false);
+  const keep = canEdit(actor, project) && !(project.visibility === "organization" && input.scope === "selected") && !(input.scope === "selected" && saveAsVersion === false);
   // Editors' downloads are kept in the build history (best effort: a failure here must not lose the download).
   const storedFingerprint = input.scope === "selected" && saveAsVersion === true ? undefined : fingerprint;
   const stored = keep ? await recordFontBuild(project._id, actor.id, build, input.formats, zip, storedFingerprint).catch(() => false) : false;
@@ -256,7 +261,7 @@ router.post("/:projectId/sprite/builds", heavyLimit, spriteUpload.single("bundle
   const project = await loadProject(actor, req.params.projectId, "edit");
   if (!req.file) throw new BadRequestError("Send the sprite ZIP in the bundle field.");
   const fields = spriteBuildFieldsSchema.parse(req.body ?? {});
-  if (project.visibility === "public" && fields.scope === "selected") {
+  if (project.visibility === "organization" && fields.scope === "selected") {
     res.status(201).json({ kept: false });
     return;
   }

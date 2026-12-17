@@ -1,6 +1,6 @@
-// The part of the Share box that decides who can open a library, laid out like the reference design: an email field, the people with access, then general access as one dropdown. It works the same for private, organization and public projects, as before: the same for private, organization and public projects. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. A private library is view only for everyone added, so it shows "Can view" instead of a choice. The owner and admins can also change roles, remove people and set general access (only these people, the owner's organization, or everyone).
-import { Building2, Check, CircleHelp, Globe, Lock, X } from "lucide-react";
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+// The part of the Share box that decides who can open a library, laid out like the reference design: an email field, the people with access, then general access as one dropdown with a line under it saying what the choice means. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. The owner and admins can also change roles, remove people and set general access: "Only people invited" or Sync Community (everyone in the organization, view only, listed in Community). Public is no longer offered; a library made public before shows it until the owner moves it.
+import { Check, CircleHelp, Eye, Lock, Users, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { addPeople, changeRole, getSharing, listMembers, removePerson, updateSharing } from "../../api/sharing";
 import type { Person, PersonRef, ProjectSharing, ProjectVisibility, ShareRole } from "../../api/types";
 import { useAuth } from "../../context/AuthContext";
@@ -15,7 +15,9 @@ import PersonAvatar from "../ui/PersonAvatar";
 
 const ROLE_LABELS: Record<ShareRole, string> = { viewer: "Can view", editor: "Can edit" };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ACCESS_ICONS = { private: Lock, organization: Building2, public: Globe } as const;
+const ACCESS_ICONS = { private: Lock, organization: Users } as const;
+// The name of the organization-wide choice on screen.
+export const SYNC_COMMUNITY = "Sync Community";
 
 // Someone picked but not added yet: a colleague from the list, or an email typed in full.
 type Picked = { email: string; label: string; picture: string | null; ref: PersonRef };
@@ -66,6 +68,16 @@ function PersonLine({ person, note, highlight = "" }: { person: Person; note?: s
   );
 }
 
+// Sync Community is view only: a label in place of a role choice.
+function OnlyViewLabel() {
+  return (
+    <span className="inline-flex h-6 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+      <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+      Only view
+    </span>
+  );
+}
+
 export default function SharingPanel({ projectId, onChanged }: { projectId: string; onChanged?: (() => void) | undefined }) {
   const { currentUser } = useAuth();
   const inputId = useId();
@@ -80,11 +92,22 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
 
   const [text, setText] = useState("");
   const [listOpen, setListOpen] = useState(false);
+  const addRef = useRef<HTMLElement | null>(null);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [role, setRole] = useState<ShareRole>("viewer");
   const search = useDebounced(text.trim(), 250);
   const canShare = sharing?.access.canShare === true;
   const members = useResource(canShare ? `members:${search}` : null, () => listMembers(search).then((result) => ({ ...result, forSearch: search })));
+
+  // A click anywhere outside the email field and its suggestions closes the suggestions; what was typed stays.
+  useEffect(() => {
+    if (!listOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (!addRef.current?.contains(event.target as Node)) setListOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [listOpen]);
 
   async function run(action: () => Promise<ProjectSharing>, done: string): Promise<boolean> {
     if (busy) return false;
@@ -124,7 +147,7 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
     }
     const people = typed && !picked.some((item) => item.email === typed.email) ? [...picked, typed] : picked;
     if (people.length === 0) return;
-    if (await run(() => addPeople(projectId, people.map((item) => item.ref), sharing?.visibility === "private" ? "viewer" : role), people.length === 1 ? "Person added." : "People added.")) {
+    if (await run(() => addPeople(projectId, people.map((item) => item.ref), role), people.length === 1 ? "Person added." : "People added.")) {
       setPicked([]);
       setText("");
       setListOpen(false);
@@ -179,33 +202,24 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   }
 
   const canManage = sharing.access.canManage;
-  // The server applies the same rule (allowsEditors in permissions.ts).
-  const viewOnly = sharing.visibility === "private";
   const organization = sharing.organization;
   const searching = members.loading || members.data?.forSearch !== text.trim();
   const notFound = listOpen && typedText !== "" && suggestions.length === 0 && !picked.some((item) => item.email === typedText);
   const AccessIcon = ACCESS_ICONS[sharing.visibility];
-  const organizationLabel = organization?.name ?? "the owner's organization";
   const accessChoices: { value: ProjectVisibility; label: string; description: string }[] = [
-    { value: "private", label: "Only people invited", description: "Only the people above can open it. They can view, not edit." },
+    { value: "private", label: "Only people invited", description: "Only the people above can open it. Each one can view it or edit it, as chosen beside their name." },
     // Offered only when the owner belongs to an organization.
     ...(organization || sharing.visibility === "organization"
-      ? [{ value: "organization" as const, label: `Everyone at ${organizationLabel}`, description: `Anyone who signs in with a ${organizationLabel} account can open it.` }]
+      ? [{ value: "organization" as const, label: SYNC_COMMUNITY, description: "Everyone in the organization can find it in Community and open it. They can only view it and copy icons; to let someone edit, invite them above as an editor." }]
       : []),
-    { value: "public", label: "Public", description: "Listed in Community. Anyone signed in to IconVault can view it and copy icons." },
   ];
   const current = accessChoices.find((choice) => choice.value === sharing.visibility) ?? accessChoices[0]!;
-  const accessText = {
-    private: "Only people invited can open this library.",
-    organization: `Everyone at ${organizationLabel} can ${sharing.organizationRole === "editor" ? "view and edit" : "view"} this library.`,
-    public: "Anyone signed in to IconVault can view this library and copy its icons.",
-  }[sharing.visibility];
   const adding = picked.length > 0 || text.trim() !== "";
 
   return (
     <div className="space-y-4" aria-busy={busy || undefined}>
       {canShare && (
-        <section aria-label="Add people">
+        <section ref={addRef} aria-label="Add people">
           <label htmlFor={inputId} className="sr-only">
             Add People
           </label>
@@ -281,15 +295,11 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
           )}
           {adding && (
             <div className="mt-2 flex items-center justify-end gap-2">
-              {viewOnly ? (
-                <span className="text-sm text-muted-foreground">{ROLE_LABELS.viewer}</span>
-              ) : (
-                <div className="w-32">
-                  <SelectField label="Access for new people" hideLabel value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
-                    {roleOptions}
-                  </SelectField>
-                </div>
-              )}
+              <div className="w-32">
+                <SelectField label="Access for new people" hideLabel value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
+                  {roleOptions}
+                </SelectField>
+              </div>
               <Button variant="primary" size="sm" onClick={() => void submit()} disabled={busy}>
                 Invite
               </Button>
@@ -321,7 +331,8 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
                   label={`Access for ${nameOf(person)}`}
                   value={person.role}
                   options={[
-                    ...(viewOnly ? [{ value: "viewer", label: ROLE_LABELS.viewer }] : [{ value: "viewer", label: ROLE_LABELS.viewer }, { value: "editor", label: ROLE_LABELS.editor }]),
+                    { value: "viewer", label: ROLE_LABELS.viewer },
+                    { value: "editor", label: ROLE_LABELS.editor },
                     { value: "remove", label: "Remove access" },
                   ]}
                   onChange={(next) => {
@@ -394,60 +405,27 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
               <AccessIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
               {current.label}
             </DropdownSelect>
-            {sharing.visibility === "organization" && (
-              <DropdownSelect
-                label="Access for the organization"
-                value={sharing.organizationRole}
-                options={[
-                  { value: "viewer", label: ROLE_LABELS.viewer },
-                  { value: "editor", label: ROLE_LABELS.editor },
-                ]}
-                onChange={(next) => {
-                  if (next !== sharing.organizationRole) void run(() => updateSharing(projectId, { organizationRole: next as ShareRole }), "General access changed.");
-                }}
-                triggerClassName={cn(PLAIN_TRIGGER, "h-9 text-muted-foreground")}
-                menuClassName={MENU}
-                portalMenu
-                matchTriggerWidth={false}
-                showSelectedCheck={false}
-                renderOption={(option) => <MenuOption label={option.label} chosen={option.value === sharing.organizationRole} />}
-              >
-                {ROLE_LABELS[sharing.organizationRole]}
-              </DropdownSelect>
-            )}
+            {sharing.visibility === "organization" && <OnlyViewLabel />}
           </div>
         ) : (
-          <p className="mt-2 flex items-start gap-2 text-sm text-foreground">
-            <AccessIcon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {accessText}
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+            <AccessIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {current.label}
+            {sharing.visibility === "organization" && <OnlyViewLabel />}
           </p>
         )}
+        <p id={`${inputId}-access-info`} className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          {current.description}
+        </p>
         {!canShare && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {sharing.allowEditorSharing && !viewOnly ? "Only the owner and editors can add people to this library." : "Only the owner can add people to this library."}
+            Only the owner and editors can add people to this library.
           </p>
         )}
         {canManage && !organization && sharing.visibility !== "organization" && (
           <p className="mt-1.5 text-xs text-muted-foreground">
             To share with an organization, the owner needs to sign in with a work account. If they already use one, they need to sign out and in again once.
           </p>
-        )}
-        {canManage && !viewOnly && (
-          <label className="mt-3 flex items-start gap-2.5 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={sharing.allowEditorSharing}
-              onChange={(event) => {
-                const allowEditorSharing = event.target.checked;
-                void run(() => updateSharing(projectId, { allowEditorSharing }), "Saved.");
-              }}
-              className="mt-0.5 h-4 w-4 accent-primary"
-            />
-            <span>
-              Allow editors to share this library
-              <span className="block text-xs text-muted-foreground">Editors can add people, but never remove them or change their access.</span>
-            </span>
-          </label>
         )}
       </section>
       <p role="status" aria-live="polite" className="sr-only">

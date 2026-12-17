@@ -75,7 +75,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
       const sprite = await makeProject(owner.token, { name: "Sprite start", purpose: "sprite" });
       assert.equal((await setStart(owner.token, sprite.id, "E101")).status, 400);
       assert.equal((await setStart(other.token, p.id, "E101")).status, 404);
-      const pub = await makeProject(owner.token, { name: "Public start", visibility: "public" });
+      const pub = await makeProject(owner.token, { name: "Public start", visibility: "organization" });
       assert.equal((await setStart(other.token, pub.id, "E101")).status, 403);
     });
   });
@@ -191,7 +191,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
     });
 
     it("lets a viewer of a public project build, without changing the project", async () => {
-      const p = await makeProject(owner.token, { visibility: "public" });
+      const p = await makeProject(owner.token, { visibility: "organization" });
       await upload(owner.token, p.id, { a: STAR, b: BOX });
       const r = await build(other.token, p.id);
       assert.equal(r.status, 200);
@@ -305,7 +305,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
 
     it("only editors can change a character", async () => {
       const { p, byslug } = await setup();
-      await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "public" });
+      await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "organization" });
       assert.equal((await h.call(other.token, "PATCH", `/api/icons/${await byslug("star")}`, { codepoint: "E701" })).status, 403);
     });
   });
@@ -448,7 +448,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
     });
 
     it("needs editing rights and a real font", async () => {
-      const p = await makeProject(owner.token, { visibility: "public" });
+      const p = await makeProject(owner.token, { visibility: "organization" });
       assert.equal((await importFont(null, p.id, fontBytes)).status, 401);
       assert.equal((await importFont(other.token, p.id, fontBytes)).status, 403);
       const hidden = await makeProject(owner.token);

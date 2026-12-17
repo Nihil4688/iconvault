@@ -169,7 +169,7 @@ describe("Settings", () => {
   });
 
   it("shows the library's settings in a form, with the type fixed and the owner named", () => {
-    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", prefix: "fth", description: "Line icons", purpose: "font", visibility: "public", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", prefix: "fth", description: "Line icons", purpose: "font", visibility: "organization", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
     expect(screen.getByRole("heading", { name: "Library settings" })).toBeInTheDocument();
     expect(screen.getByLabelText("Library name")).toHaveValue("Feather");
     expect(screen.getByLabelText("Description")).toHaveValue("Line icons");
@@ -198,7 +198,7 @@ describe("Settings", () => {
     await userEvent.type(name, "Feather 2");
     await userEvent.click(screen.getByRole("radio", { name: /Public library/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Feather 2", visibility: "public" })));
+    await waitFor(() => expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Feather 2", visibility: "organization" })));
     expect(await screen.findByText("Saved “Feather 2”.")).toBeInTheDocument();
     expect(fns.refreshProject).toHaveBeenCalled();
   });
@@ -277,26 +277,29 @@ describe("Settings", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("marks a library as a draft", async () => {
+  it("moves a Sync Community library to draft, and offers no draft for a private one", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1" }));
-    const fns = setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Mark as draft" }));
+    const { unmount } = setup(<SettingsTab />);
+    expect(screen.queryByRole("button", { name: "Move to Draft" })).not.toBeInTheDocument();
+    unmount();
+    const fns = setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Move to Draft" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { isArchived: true });
-    expect(await screen.findByText("Marked “Feather” as draft.")).toBeInTheDocument();
+    expect(await screen.findByText("Moved “Feather” to draft.")).toBeInTheDocument();
     expect(fns.refreshProject).toHaveBeenCalled();
   });
 
-  it("offers to mark a draft as active", async () => {
+  it("publishes a draft", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1" }));
-    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", isArchived: true }) });
-    await userEvent.click(screen.getByRole("button", { name: "Mark as active" }));
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization", isArchived: true }) });
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { isArchived: false });
   });
 
   it("reports a failed change to draft", async () => {
     vi.mocked(projectsApi.updateProject).mockRejectedValue(new ApiError("Nope.", 403));
-    setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Mark as draft" }));
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Move to Draft" }));
     expect(await screen.findByText("Nope.")).toBeInTheDocument();
   });
 

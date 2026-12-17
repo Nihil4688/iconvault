@@ -1,6 +1,6 @@
 // The signed-in home screen, the library manager: a sidebar (Home, My libraries, Shared, Community and their groups), a bar with the search, type filter and New library, and the libraries as cards in their groups. The place and the filters are kept in the address, so Back works and links can be shared. A search of two or more characters also finds icons across libraries, which can be copied into one of the person's own.
 import { ArrowRight, ArrowUpDown, ChevronDown, Folder, Globe, GripVertical, ListFilter, Plus, Search, User, Users, type LucideIcon } from "lucide-react";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { searchIcons } from "../api/icons";
@@ -14,6 +14,7 @@ import ProjectCard from "../components/projects/ProjectCard";
 import ProjectFormDialog from "../components/projects/ProjectFormDialog";
 import ProjectGroupDialog from "../components/projects/ProjectGroupDialog";
 import ShareProjectDialog from "../components/projects/ShareProjectDialog";
+import VisibilityDialog from "../components/projects/VisibilityDialog";
 import { dropClass, reorder, useLibraryDrag } from "../components/projects/useLibraryDrag";
 import { Button } from "../components/ui/Button";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
@@ -27,7 +28,7 @@ import { useDebounced } from "../hooks/useDebounced";
 import { useResource } from "../hooks/useResource";
 import { cn } from "../lib/cn";
 import { pluralize } from "../lib/format";
-import { CATEGORIES, GENERAL, groupLibraries, inCategory, SORTS, sortLibraries, type LibraryCategory, type LibraryGroup, type LibrarySort, type LibraryTab } from "../lib/libraries";
+import { CATEGORIES, GENERAL, groupLibraries, inCategory, MY_PROJECTS, myCommunityProjects, SORTS, sortLibraries, type LibraryCategory, type LibraryGroup, type LibrarySort, type LibraryTab } from "../lib/libraries";
 
 // Cards of a group before "View all", and how many more each "Load more" adds once the group is open.
 const PREVIEW = 7;
@@ -37,18 +38,18 @@ const HEADINGS: Record<LibraryTab, { title: string; text: string; groupText: str
   all: { title: "Home", text: "Your libraries, shared ones and the community.", groupText: "" },
   mine: { title: "My libraries", text: "Created by you.", groupText: "A group of your libraries." },
   shared: { title: "Shared", text: "Shared by others.", groupText: "A group shared with you." },
-  community: { title: "Community", text: "Public libraries from everyone.", groupText: "A public group." },
+  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", groupText: "A Community group." },
 };
 const SECTIONS: Record<LibraryCategory, { title: string; text: string; Icon: LucideIcon }> = {
   mine: { title: "My libraries", text: "Created by you.", Icon: User },
   shared: { title: "Shared", text: "Shared with you.", Icon: Users },
-  community: { title: "Community", text: "Public libraries from everyone.", Icon: Globe },
+  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", Icon: Globe },
 };
 const EMPTY: Record<LibraryTab, string> = {
   all: "You have no libraries yet. Create one to start collecting icons.",
   mine: "You have no libraries yet. Create one to start collecting icons.",
   shared: "Nothing is shared with you yet.",
-  community: "There are no public libraries yet.",
+  community: "Nothing is shared with Sync Community yet.",
 };
 const STATUSES = { all: "Draft and Published", active: "Published", archived: "Draft" } as const;
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(228px,1fr))] gap-3";
@@ -103,6 +104,13 @@ export default function DashboardPage() {
   // Both by "category:group".
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [limits, setLimits] = useState<Record<string, number>>({});
+  // A library just made here: its group opens and its card is shown with a ring for a few seconds.
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = window.setTimeout(() => setFresh(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const projects = useResource("libraries", listAllProjects);
@@ -169,7 +177,13 @@ export default function DashboardPage() {
     try {
       await updateProject(project.id, { isArchived: !project.isArchived });
       projects.reload();
-      showToast(project.isArchived ? `Published “${project.name}”.` : `Moved “${project.name}” to draft.`, "success");
+      if (project.isArchived) {
+        showToast(`Published “${project.name}” to Sync Community.`, "success");
+      } else {
+        // Edit in Draft: hidden from Sync Community, and opened to be changed.
+        showToast(`“${project.name}” is a draft: hidden from Sync Community until you publish it.`, "success");
+        navigate(`/projects/${project.id}`);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not update the library.", "error");
     }
@@ -226,12 +240,16 @@ export default function DashboardPage() {
   const sections = CATEGORIES.filter((category) => tab === "all" || tab === category)
     .map((category) => ({
       category,
-      groups: groupLibraries(matching, category, groups, userId).filter((entry) => (groupId === null || entry.id === groupId) && (entry.items.length > 0 || !filtered)),
+      groups: [
+        // Community starts with your own libraries in it, when you have any.
+        ...(category === "community" ? [myCommunityProjects(matching, userId)].filter((entry) => entry.items.length > 0) : []),
+        ...groupLibraries(matching, category, groups, userId),
+      ].filter((entry) => (groupId === null || entry.id === groupId) && (entry.items.length > 0 || !filtered)),
     }))
     .filter((section) => section.groups.length > 0);
 
   const heading = HEADINGS[tab];
-  const groupTitle = tab !== "all" && groupId ? (navGroups[tab].find((entry) => entry.id === groupId)?.name ?? (groupId === GENERAL ? "General" : null)) : null;
+  const groupTitle = tab !== "all" && groupId ? (navGroups[tab].find((entry) => entry.id === groupId)?.name ?? (groupId === GENERAL ? "General" : groupId === MY_PROJECTS && tab === "community" ? "My projects" : null)) : null;
   const ownGroups = groups.filter((group) => group.canManage);
   const loading = (projects.loading && !projects.data) || (projectGroups.loading && !projectGroups.data);
 
@@ -242,7 +260,10 @@ export default function DashboardPage() {
     const limit = limits[key] ?? PAGE;
     // One card over the limit is shown as it is, rather than as a tile that stands for a single card.
     const preview = groupId === null && total > PREVIEW + 1;
-    const shown = groupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
+    const first = groupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
+    // A library just made is always shown, even past the first page.
+    const freshItem = fresh ? entry.items.find((project) => project.id === fresh) : undefined;
+    const shown = freshItem && !first.includes(freshItem) ? [freshItem, ...first] : first;
     const left = total - shown.length;
     // Your own libraries can be dragged between your groups; your own groups can be dragged to reorder them.
     const droppable = category === "mine";
@@ -294,6 +315,7 @@ export default function DashboardPage() {
                 highlight={query}
                 dragHandle={category === "mine" && project.owner.id === userId ? drag.libraryHandle(project) : undefined}
                 dragging={drag.active?.kind === "library" && drag.active.id === project.id}
+                fresh={category === "mine" && project.id === fresh}
                 onEdit={setEditing}
                 onDuplicate={handleDuplicate}
                 onShare={setSharing}
@@ -374,6 +396,7 @@ export default function DashboardPage() {
         onRenameGroup={setRenamingGroup}
         onDeleteGroup={setDeletingGroup}
         drag={drag}
+        userId={userId}
         onMoveGroup={(group, by) => {
           const at = ownGroupIds.indexOf(group.id);
           const target = ownGroupIds[at + by];
@@ -532,8 +555,21 @@ export default function DashboardPage() {
           flushSync(() => setCreating(false));
           projects.reload();
           projectGroups.reload();
-          select("mine", null);
-          showToast(`Created “${created.name}” as a draft.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${created.id}`) }]);
+          // Opens the group it was made in (General when none), with nothing filtered out, and points at the new card.
+          const where = created.groupId ?? GENERAL;
+          setSearchText("");
+          setCollapsed((previous) => ({ ...previous, [`mine:${where}`]: false }));
+          setParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.set("tab", "mine");
+            next.set("group", where);
+            next.delete("type");
+            next.delete("status");
+            return next;
+          });
+          setFresh(created.id);
+          const groupName = created.groupId ? ownGroups.find((group) => group.id === created.groupId)?.name : null;
+          showToast(`Created “${created.name}”${groupName ? ` in “${groupName}”` : created.groupId ? "" : " in General"}.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${created.id}`) }]);
         }}
       />
       <ProjectFormDialog
@@ -608,32 +644,15 @@ export default function DashboardPage() {
           showToast(`Deleted “${deleting.name}”.`, "success");
         }}
       />
-      <ConfirmDialog
-        open={changingVisibility !== null}
-        title={changingVisibility?.visibility === "public" ? "Make library private" : "Make library public"}
-        size="md"
-        message={
-          changingVisibility?.visibility === "public" ? (
-            <p>
-              Are you sure you want to make <span className="font-semibold">“{changingVisibility?.name}”</span> private? Only its owner, administrators and the people it is shared with will be able to open it.
-            </p>
-          ) : (
-            <p>
-              Are you sure you want to make <span className="font-semibold">“{changingVisibility?.name}”</span> public? It appears in Community, where anyone signed in to IconVault can open it and copy its icons.
-            </p>
-          )
-        }
-        confirmLabel={changingVisibility?.visibility === "public" ? "Make Private" : "Make Public"}
+      <VisibilityDialog
+        library={changingVisibility}
         onClose={() => setChangingVisibility(null)}
-        onConfirm={async () => {
-          if (!changingVisibility) return;
-          const { id, name } = changingVisibility;
-          const visibility = changingVisibility.visibility === "public" ? "private" : "public";
-          await updateProject(id, { visibility });
+        onChanged={(library, visibility, groupName) => {
           projects.reload();
+          projectGroups.reload();
           // Close the dialog first: a toast raised while a dialog is open is placed inside it and disappears when the dialog closes.
           flushSync(() => setChangingVisibility(null));
-          showToast(`“${name}” is now ${visibility}.`, "success");
+          showToast(visibility === "organization" ? `“${library.name}” is now in Sync Community, in ${groupName ? `“${groupName}”` : "General"}.` : `“${library.name}” is now private.`, "success");
         }}
       />
       {/* The newest copy from the list, so the box follows a change of general access. */}

@@ -1,4 +1,4 @@
-// Tests for the home screen (the library manager): where each library is listed, groups, search and filters, creating a library, the Draft / Published switch, sharing, the card menu, icon search, and failures.
+// Tests for the home screen (the library manager): where each library is listed, groups, search and filters, creating a library, Publish / Move to Draft in the card menu, sharing, the card menu, icon search, and failures.
 import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -55,6 +55,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.listAllProjects.mockResolvedValue([]);
   api.listProjectGroups.mockResolvedValue([]);
+  api.listCommunityGroups.mockResolvedValue([]);
   api.updateProject.mockResolvedValue(makeDetail());
   // The Share box has its own tests; here it stays loading.
   vi.mocked(sharingApi.getSharing).mockReturnValue(new Promise(() => {}));
@@ -62,25 +63,26 @@ beforeEach(() => {
 });
 
 describe("where libraries are listed", () => {
-  it("puts own, shared and public libraries into their categories, and leaves out other people's private ones", async () => {
+  it("puts own, shared and Sync Community libraries into their categories, and leaves out other people's private ones", async () => {
     api.listAllProjects.mockResolvedValue([
       makeProject({ name: "Core" }),
       other({ name: "Logos", sharedWithMe: true }),
       other({ name: "Team Set", visibility: "organization" }),
-      other({ name: "Outline", visibility: "public" }),
+      other({ name: "Outline", visibility: "organization" }),
       // Only admins receive these.
       other({ name: "Secret" }),
     ]);
     renderPage();
     expect(within(await category("My libraries")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Core"]);
-    expect(within(await category("Shared")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Logos", "Team Set"]);
-    expect(within(await category("Community")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Outline"]);
+    expect(within(await category("Shared")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Logos"]);
+    // Sync Community libraries, and any still public from before, are in Community.
+    expect(within(await category("Community")).getAllByRole("link").map((link) => link.textContent).sort()).toEqual(["Outline", "Team Set"]);
     expect(screen.queryByText("Secret")).not.toBeInTheDocument();
-    expect(within(nav()).getByRole("button", { name: "Shared 2" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("button", { name: "Shared 1" })).toBeInTheDocument();
   });
 
   it("lists a public library of one's own in My libraries and in Community, but counts it once", async () => {
-    api.listAllProjects.mockResolvedValue([makeProject({ name: "Glyphs", visibility: "public" })]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Glyphs", visibility: "organization" })]);
     renderPage();
     await category("Community");
     expect(screen.getAllByRole("link", { name: "Glyphs" })).toHaveLength(2);
@@ -89,7 +91,7 @@ describe("where libraries are listed", () => {
 
   it("goes to a category and to a group from the sidebar, and keeps the place in the address", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
-    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), makeProject({ name: "Loose" }), other({ name: "Outline", visibility: "public" })]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), makeProject({ name: "Loose" }), other({ name: "Outline", visibility: "organization" })]);
     renderPage();
     await userEvent.click(await within(nav()).findByRole("button", { name: "My libraries 2" }));
     await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
@@ -181,22 +183,24 @@ describe("the card", () => {
     expect(cardOf("Team", mine)).not.toHaveTextContent("12 glyphs");
     expect(cardOf("Team", mine)).toHaveTextContent("Shared with 3 people");
     expect(cardOf("Team", mine)).toHaveTextContent("Nothing added yet");
-    expect(cardOf("Org", mine)).toHaveTextContent("Everyone in your organization");
+    expect(cardOf("Org", mine)).toHaveTextContent("Sync Community · view only");
     expect(within(cardOf("Draft one", mine)).getByText("Draft")).toBeInTheDocument();
     expect(within(cardOf("Draft one", mine)).queryByRole("button", { name: /^Share/ })).not.toBeInTheDocument();
   });
 
-  it("switches between Draft and Published in Community, on one's own libraries only", async () => {
-    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Glyphs", visibility: "public" }), other({ name: "Outline", visibility: "public" })]);
+  it("has no Draft / Published switch on the card; Edit in Draft hides a Community library and opens it", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Glyphs", visibility: "organization" }), makeProject({ id: "p2", name: "Sketch", isArchived: true })]);
     renderPage("/dashboard?tab=community");
-    const group = await screen.findByRole("group", { name: "Status of Glyphs" });
-    expect(screen.queryByRole("group", { name: "Status of Outline" })).not.toBeInTheDocument();
-    expect(within(group).getByRole("button", { name: "Published" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(group).getByRole("button", { name: "Published" }));
-    expect(api.updateProject).not.toHaveBeenCalled();
-    await userEvent.click(within(group).getByRole("button", { name: "Draft" }));
+    const actions = await screen.findByRole("button", { name: "Actions for Glyphs" });
+    expect(screen.queryByRole("group", { name: /^Status of/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Published" })).not.toBeInTheDocument();
+    await userEvent.click(actions);
+    expect(screen.queryByRole("menuitem", { name: /Publish$/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: /Edit in Draft/ }));
     expect(api.updateProject).toHaveBeenCalledWith("p1", { isArchived: true });
-    expect(await screen.findByText("Moved “Glyphs” to draft.")).toBeInTheDocument();
+    expect(await screen.findByText("“Glyphs” is a draft: hidden from Sync Community until you publish it.")).toBeInTheDocument();
+    expect(await screen.findByText("Library page")).toBeInTheDocument();
+    expect(where()).toBe("/projects/p1");
   });
 
   it("opens the Share box from the card", async () => {
@@ -208,7 +212,7 @@ describe("the card", () => {
   });
 
   it("offers every action on an own library, and only Duplicate on someone else's", async () => {
-    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core" }), makeProject({ name: "Sketch", isArchived: true }), other({ name: "Outline", visibility: "public" })]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core" }), makeProject({ name: "Sketch", visibility: "organization", isArchived: true }), other({ name: "Outline", visibility: "organization" })]);
     renderPage();
     const labels = async (name: string) => {
       await userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
@@ -216,21 +220,126 @@ describe("the card", () => {
       await userEvent.keyboard("{Escape}");
       return found;
     };
-    expect(await labels("Core")).toEqual(["Edit Details", "Duplicate", "Make Public", "Move to Draft", "Delete"]);
+    // A private library has no Draft; a Community one has Edit in Draft, or Publish when it is a draft.
+    expect(await labels("Core")).toEqual(["Edit Details", "Duplicate", "Share with Sync Community", "Delete"]);
     expect(await labels("Sketch")).toEqual(["Edit Details", "Duplicate", "Publish", "Delete"]);
     expect(await labels("Outline")).toEqual(["Duplicate"]);
   });
 
-  it("asks before making a library public, and before deleting it", async () => {
+  it("shows a My projects group first on the Community page, with your own Community libraries only", async () => {
+    api.listProjectGroups.mockResolvedValue([BRAND]);
+    api.listAllProjects.mockResolvedValue([
+      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", groupId: "g9" }),
+      makeProject({ id: "m3", name: "Private work" }),
+      other({ id: "o1", name: "Logo Kit", visibility: "organization", groupId: "g9" }),
+    ]);
+    renderPage("/dashboard?tab=community");
+    const section = await screen.findByRole("region", { name: "Community" });
+    const heads = within(section).getAllByRole("heading", { level: 3 }).map((head) => head.textContent);
+    expect(heads[0]).toMatch(/^My projects1$/);
+    const first = within(section).getAllByRole("list")[0]!;
+    expect(within(first).getByRole("button", { name: "Actions for Payment marks" })).toBeInTheDocument();
+    expect(within(first).queryByRole("button", { name: "Actions for Logo Kit" })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Actions for Private work" })).not.toBeInTheDocument();
+  });
+
+  it("lists your own Community libraries under one My projects dropdown in the sidebar", async () => {
+    window.localStorage.removeItem("libraryNav:myProjectsOpen");
+    api.listProjectGroups.mockResolvedValue([BRAND]);
+    api.listAllProjects.mockResolvedValue([
+      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", groupId: "g9" }),
+      makeProject({ id: "m2", name: "Arrows", visibility: "organization" }),
+      makeProject({ id: "m3", name: "Private work" }),
+      other({ id: "o1", name: "Logo Kit", visibility: "organization", groupId: "g9" }),
+    ]);
+    renderPage();
+    const sidebar = await screen.findByRole("navigation", { name: "Libraries" });
+    const toggle = await within(sidebar).findByRole("button", { name: "My projects 2" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar).queryByRole("list", { name: "My projects" })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const list = within(sidebar).getByRole("list", { name: "My projects" });
+    // Names only, A to Z, from every Community group and General; private ones and other people's are left out.
+    expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual(["Arrows", "Payment marks"]);
+    expect(within(list).getByRole("link", { name: "Payment marks" })).toHaveAttribute("href", "/projects/m1");
+    expect(list.querySelector("img, svg")).toBeNull();
+    window.localStorage.removeItem("libraryNav:myProjectsOpen");
+  });
+
+  it("folds a sidebar section's groups away with its arrow, remembers it, and shows each count in a circle", async () => {
+    window.localStorage.removeItem("libraryNav:collapsed");
+    api.listProjectGroups.mockResolvedValue([{ id: "g1", name: "Brand", projectCount: 1, canManage: true }]);
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", groupId: "g1" })]);
+    const { unmount } = renderPage();
+    const nav = await screen.findByRole("navigation", { name: "Libraries" });
+    await within(nav).findByRole("button", { name: /^Brand/ });
+    const mine = within(nav).getByRole("button", { name: "My libraries 1" });
+    expect(within(mine).getByText("1")).toHaveClass("rounded-full");
+
+    const arrow = within(nav).getByRole("button", { name: "Hide the groups in My libraries" });
+    expect(arrow).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(arrow);
+    expect(within(nav).queryByRole("button", { name: /^Brand/ })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("button", { name: "New group" })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Show the groups in My libraries" })).toHaveAttribute("aria-expanded", "false");
+    // Other sections stay open, and the section itself can still be opened.
+    expect(within(nav).getByRole("button", { name: "Hide the groups in Community" })).toBeInTheDocument();
+
+    unmount();
+    renderPage();
+    const again = await screen.findByRole("navigation", { name: "Libraries" });
+    await userEvent.click(await within(again).findByRole("button", { name: "Show the groups in My libraries" }));
+    expect(await within(again).findByRole("button", { name: /^Brand/ })).toBeInTheDocument();
+    window.localStorage.removeItem("libraryNav:collapsed");
+  });
+
+  it("lets a library shared with Sync Community join a group already in Community, starting on General", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
+    api.listCommunityGroups.mockResolvedValue([
+      { id: "g9", name: "Brand Essentials", ownerName: "Grace Hopper", projectCount: 3, mine: false },
+      { id: "g8", name: "Line Icons", ownerName: "Ada Lovelace", projectCount: 1, mine: true },
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
+    const field = await screen.findByRole("combobox", { name: "Community group" });
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveValue("");
+    expect(screen.getByRole("option", { name: "General (no group)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Brand Essentials · by Grace Hopper · 3 libraries" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Line Icons · yours · 1 library" })).toBeInTheDocument();
+    expect(screen.getByText(/It moves to General unless you pick a group/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(field, "g9");
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g9" });
+    expect(await screen.findByText("“Core” is now in Sync Community, in “Brand Essentials”.")).toBeInTheDocument();
+  });
+
+  it("does not ask for a group when making a library private", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", visibility: "organization" })]);
+    renderPage();
+    // A public library of yours shows under My libraries and Community on Home.
+    await userEvent.click((await screen.findAllByRole("button", { name: "Actions for Core" }))[0]!);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Make Private" }));
+    expect(screen.queryByRole("combobox", { name: "Community group" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Make Private" }));
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "private" });
+    expect(api.listCommunityGroups).not.toHaveBeenCalled();
+    expect(await screen.findByText("“Core” is now private.")).toBeInTheDocument();
+  });
+
+  it("asks before sharing a library with Sync Community, and before deleting it", async () => {
     api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
     api.deleteProject.mockResolvedValue({ deletedIcons: 0, deletedFolders: 0 });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Make Public" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
     expect(api.updateProject).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Make Public" }));
-    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "public" });
-    expect(await screen.findByText("“Core” is now public.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: null });
+    expect(await screen.findByText("“Core” is now in Sync Community, in General.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Actions for Core" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -290,7 +399,7 @@ describe("search and filters", () => {
   it("also finds icons, which can be copied, and then does not say nothing matches", async () => {
     vi.mocked(foldersApi.listFolders).mockResolvedValue({ folders: [], uncategorizedCount: 0 });
     api.listProjects.mockResolvedValue({ projects: [makeProject({ name: "Arrows" })], total: 1, page: 1, limit: 100 });
-    searchIcons.mockResolvedValue({ icons: [{ ...makeIcon({ name: "zebra" }), project: { id: "p9", name: "Animals", prefix: "a", color: "#2563eb", visibility: "public", purpose: "sprite" } }], total: 1, page: 1, limit: 24 });
+    searchIcons.mockResolvedValue({ icons: [{ ...makeIcon({ name: "zebra" }), project: { id: "p9", name: "Animals", prefix: "a", color: "#2563eb", visibility: "organization", purpose: "sprite" } }], total: 1, page: 1, limit: 24 });
     renderPage();
     await userEvent.type(await screen.findByRole("searchbox"), "zebra");
     await userEvent.click(await screen.findByRole("button", { name: "Copy zebra to a Library" }));
@@ -308,9 +417,9 @@ describe("creating a library", () => {
     return screen.getByRole("dialog", { name: "New library" });
   }
 
-  it("needs a name, then creates a private draft with its details in the chosen group", async () => {
+  it("needs a name, then creates a published private library with its details in the chosen group", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
-    api.createProject.mockResolvedValue(makeDetail({ id: "new1", name: "Checkout icons" }));
+    api.createProject.mockResolvedValue(makeDetail({ id: "new1", name: "Checkout icons", groupId: "g1" }));
     const dialog = await openDialog();
     expect(within(dialog).getByRole("button", { name: "Create library" })).toBeDisabled();
     const group = within(dialog).getByRole("combobox", { name: "Group" });
@@ -322,11 +431,39 @@ describe("creating a library", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: /^Font/ }));
     await userEvent.selectOptions(group, "Product UI");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
-    expect(api.createProject).toHaveBeenCalledWith({ name: "Checkout icons", description: "Cart and payment", prefix: "checkout-i", color: "#7c3aed", purpose: "font", visibility: "private", isArchived: true, groupId: "g1" });
-    expect(await screen.findByText("Created “Checkout icons” as a draft.")).toBeInTheDocument();
-    await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
+    expect(api.createProject).toHaveBeenCalledWith({ name: "Checkout icons", description: "Cart and payment", prefix: "checkout-i", color: "#7c3aed", purpose: "font", visibility: "private", groupId: "g1" });
+    expect(await screen.findByText("Created “Checkout icons” in “Product UI”.")).toBeInTheDocument();
+    await waitFor(() => expect(where()).toBe("/dashboard?tab=mine&group=g1"));
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByText("Library page")).toBeInTheDocument();
+  });
+
+  it("starts in the group being looked at, then opens that group and points at the new library", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
+    const made = makeProject({ id: "new2", name: "Payment marks", groupId: "g1", isArchived: true });
+    api.listAllProjects.mockResolvedValueOnce([makeProject({ id: "p1", name: "Old one", groupId: "g1" })]).mockResolvedValue([made, makeProject({ id: "p1", name: "Old one", groupId: "g1" })]);
+    api.createProject.mockResolvedValue(makeDetail({ id: "new2", name: "Payment marks", groupId: "g1" }));
+    renderPage("/dashboard?tab=mine&group=g1&type=font&status=active");
+    await userEvent.click(await screen.findByRole("button", { name: "New library" }));
+    const dialog = screen.getByRole("dialog", { name: "New library" });
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Group" })).toHaveValue("g1"));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /^Name/ }), "Payment marks");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
+    expect(api.createProject).toHaveBeenCalledWith(expect.objectContaining({ groupId: "g1" }));
+    // Filters that could hide it are cleared.
+    await waitFor(() => expect(where()).toBe("/dashboard?tab=mine&group=g1"));
+    const card = await screen.findByRole("link", { name: "Payment marks" });
+    await waitFor(() => expect(card.closest("li")).toHaveAttribute("aria-current", "true"));
+    expect(card.closest("li")).toHaveClass("ring-2");
+  });
+
+  it("goes to General after creating a library in no group", async () => {
+    api.createProject.mockResolvedValue(makeDetail({ id: "new3", name: "Loose", groupId: null }));
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /^Name/ }), "Loose");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create library" }));
+    expect(await screen.findByText("Created “Loose” in General.")).toBeInTheDocument();
+    await waitFor(() => expect(where()).toBe("/dashboard?tab=mine&group=general"));
   });
 
   it("checks the prefix and warns about a name already in use", async () => {
@@ -530,7 +667,7 @@ describe("drag and drop", () => {
 
   it("only lets you drag your own libraries and groups", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
-    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), other({ name: "Brand Icons", groupId: "g9", visibility: "public" })]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), other({ name: "Brand Icons", groupId: "g9", visibility: "organization" })]);
     renderPage();
     expect(cardOf("Core", await category("My libraries"))).toHaveAttribute("draggable", "true");
     expect(cardOf("Brand Icons", await category("Community"))).not.toHaveAttribute("draggable");

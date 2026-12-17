@@ -43,7 +43,7 @@ beforeEach(() => {
   listProjects.mockResolvedValue(
     reply([
       makeProject({ id: "p1", name: "Feather", prefix: "fth", visibility: "private", purpose: "font", iconCount: 7, owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }),
-      makeProject({ id: "p2", name: "Old set", prefix: "old", visibility: "public", isArchived: true, iconCount: 2, owner: { id: "u2", displayName: "Bob", email: "bob@example.com" } }),
+      makeProject({ id: "p2", name: "Old set", prefix: "old", visibility: "organization", isArchived: true, iconCount: 2, owner: { id: "u2", displayName: "Bob", email: "bob@example.com" } }),
     ]),
   );
 });

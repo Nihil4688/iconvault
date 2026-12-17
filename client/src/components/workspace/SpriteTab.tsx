@@ -103,7 +103,7 @@ export default function SpriteTab() {
   }
 
   function requestDownloadBundle() {
-    if (canEdit && project.visibility !== "public" && scopeKind === "selected") {
+    if (canEdit && project.visibility !== "organization" && scopeKind === "selected") {
       setSaveVersionPromptOpen(true);
       return;
     }
@@ -127,7 +127,7 @@ export default function SpriteTab() {
       triggerBrowserDownload(zip, `${fileName}-bundle.zip`);
       showToast("Sprite ZIP downloaded.", "success");
       // An editor's download is kept in the history (best effort: it must not turn the download into a failure).
-      if (canEdit && (scopeKind !== "selected" || saveAsVersion === true || project.visibility === "public")) {
+      if (canEdit && (scopeKind !== "selected" || saveAsVersion === true || project.visibility === "organization")) {
         try {
           const fingerprint = spriteFingerprint(JSON.stringify({ fileName, xml: built.xml, css: built.css, mode: built.mode, ids: built.ids }));
           await uploadSpriteBuild(project.id, zip, {
@@ -135,7 +135,7 @@ export default function SpriteTab() {
             iconCount: built.ids.length,
             scope: scopeKind,
             fingerprint,
-            ...(scopeKind === "selected" && project.visibility !== "public" ? { saveAsVersion: true } : {}),
+            ...(scopeKind === "selected" && project.visibility !== "organization" ? { saveAsVersion: true } : {}),
           });
           setHistoryVersion((value) => value + 1);
         } catch {

@@ -20,9 +20,9 @@ export const codepointSchema = z
 const nullableId = objectId.nullable();
 
 export const PURPOSES = ["sprite", "font"] as const;
-export const VISIBILITIES = ["public", "private"] as const;
-// General access choices; a new project starts public or private.
-export const GENERAL_ACCESS = ["public", "organization", "private"] as const;
+// General access choices: "Only people invited" (private) or Sync Community (the owner's organization, view only).
+export const VISIBILITIES = ["organization", "private"] as const;
+export const GENERAL_ACCESS = VISIBILITIES;
 export const SHARE_ROLES = ["viewer", "editor"] as const;
 export const DUPLICATE_STRATEGIES = ["rename", "replace", "skip"] as const;
 
@@ -83,7 +83,8 @@ export const addPeopleSchema = z
   .strict();
 export const updateShareSchema = z.object({ role: shareRole }).strict();
 export const updateSharingSchema = z
-  .object({ visibility: z.enum(GENERAL_ACCESS), organizationRole: shareRole, allowEditorSharing: z.boolean() })
+  // Sync Community is view only, so "viewer" is the only organization role accepted.
+  .object({ visibility: z.enum(GENERAL_ACCESS), organizationRole: z.literal("viewer", { error: "Sync Community is view only." }) })
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, "provide at least one field to change");

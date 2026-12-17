@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { isSingleTenantMicrosoft } from "../lib/admins.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
-import { allowsEditors, canShare, describeAccess, editorsCanShare, type ShareRole } from "../lib/permissions.js";
+import { allowsEditors, canShare, describeAccess, type ShareRole } from "../lib/permissions.js";
 import type { addPeopleSchema, updateSharingSchema } from "../lib/validation.js";
 import Organization from "../models/Organization.js";
 import Project, { MAX_SHARES, type ProjectDoc } from "../models/Project.js";
@@ -42,7 +42,6 @@ export async function getSharing(project: ProjectDocument, actor: SignedInActor)
     organizationRole: project.organizationRole,
     // The owner's organization: the one "organization" access would open the project to. Null when the owner has none.
     organization: organization ? { id: String(organization._id), name: organizationName(organization) } : null,
-    allowEditorSharing: editorsCanShare(project),
     owner: owner ? { ...toPerson(owner), ...(full ? {} : { email: "" }) } : null,
     // People whose account no longer exists are left out.
     people: project.shares.flatMap((share) => {
@@ -61,7 +60,7 @@ async function knownPeopleFilter(actor: SignedInActor): Promise<{ filter: Record
 
   // People whose names and addresses the actor already sees in a Share box.
   const projects = await Project.find({ $or: [{ ownerId: me }, { shares: { $elemMatch: { userId: me, role: "editor" } } }] })
-    .select({ ownerId: 1, shares: 1, visibility: 1, isArchived: 1, organizationId: 1, organizationRole: 1, allowEditorSharing: 1 })
+    .select({ ownerId: 1, shares: 1, visibility: 1, isArchived: 1, organizationId: 1, organizationRole: 1 })
     .sort({ updatedAt: -1 })
     .limit(200)
     .lean();
@@ -161,7 +160,6 @@ export async function removePerson(project: ProjectDocument, userId: Id): Promis
 export async function updateSharing(project: ProjectDocument, input: z.infer<typeof updateSharingSchema>): Promise<ProjectDocument> {
   if (input.visibility !== undefined) await setGeneralAccess(project, input.visibility);
   if (input.organizationRole !== undefined) project.organizationRole = input.organizationRole;
-  if (input.allowEditorSharing !== undefined) project.allowEditorSharing = input.allowEditorSharing;
   await project.save();
   return project;
 }

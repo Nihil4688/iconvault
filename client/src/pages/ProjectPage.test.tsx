@@ -55,7 +55,7 @@ const arrows = makeFolder({ id: "arrows", name: "Arrows", parentId: "ui", iconCo
 
 beforeEach(() => {
   vi.resetAllMocks();
-  getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 7, trashCount: 2, purpose: "font", visibility: "public", owner: { id: "u1", displayName: "Ada Lovelace" } }));
+  getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 7, trashCount: 2, purpose: "font", visibility: "organization", owner: { id: "u1", displayName: "Ada Lovelace" } }));
   listFolders.mockResolvedValue({ folders: [ui, arrows], uncategorizedCount: 4 });
   vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 200 });
   // The Sprite and Font tabs read these on mount so the automatic build / history load does not blow up.
@@ -205,7 +205,7 @@ describe("header", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Feather" })).toBeInTheDocument();
     // The prefix and the description are not shown in the project bar area.
     expect(screen.queryByText("Line icons")).not.toBeInTheDocument();
-    expect(screen.getByText("Public")).toBeInTheDocument();
+    expect(screen.getByText("Sync Community")).toBeInTheDocument();
     expect(screen.getByText("Font")).toBeInTheDocument();
     expect(screen.queryByText(/^Prefix:/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Font Builder" })).toHaveAttribute("href", "/projects/p1/font");

@@ -16,28 +16,31 @@ const OWNER_ID = "64b7f0c2a1b2c3d4e5f60001";
 const OTHER_ID = "64b7f0c2a1b2c3d4e5f60002";
 const ADMIN_ID = "64b7f0c2a1b2c3d4e5f60003";
 
+const COMMUNITY_ORG = "64b7f0c2a1b2c3d4e5f600cc";
+
 const actors: Record<string, Actor> = {
   guest: null,
-  owner: { id: OWNER_ID, isAdmin: false },
-  other: { id: OTHER_ID, isAdmin: false },
+  owner: { id: OWNER_ID, isAdmin: false, organizationId: COMMUNITY_ORG },
+  other: { id: OTHER_ID, isAdmin: false, organizationId: COMMUNITY_ORG },
   admin: { id: ADMIN_ID, isAdmin: true },
 };
 
+// "community" is a Sync Community library of the organization the owner and the other person belong to.
 const projects: Record<string, ProjectAccessInfo> = {
-  public: { ownerId: OWNER_ID, visibility: "public" },
+  community: { ownerId: OWNER_ID, visibility: "organization", organizationId: COMMUNITY_ORG },
   private: { ownerId: OWNER_ID, visibility: "private" },
-  draft: { ownerId: OWNER_ID, visibility: "public", isArchived: true },
+  draft: { ownerId: OWNER_ID, visibility: "organization", organizationId: COMMUNITY_ORG, isArchived: true },
 };
 
 // Expected rights: [view, copyFrom, edit, manage]
 const matrix: Array<[string, string, [boolean, boolean, boolean, boolean]]> = [
-  ["guest", "public", [false, false, false, false]],
+  ["guest", "community", [false, false, false, false]],
   ["guest", "private", [false, false, false, false]],
-  ["owner", "public", [true, true, true, true]],
+  ["owner", "community", [true, true, true, true]],
   ["owner", "private", [true, true, true, true]],
-  ["other", "public", [true, true, false, false]],
+  ["other", "community", [true, true, false, false]],
   ["other", "private", [false, false, false, false]],
-  ["admin", "public", [true, true, true, true]],
+  ["admin", "community", [true, true, true, true]],
   ["admin", "private", [true, true, true, true]],
   ["owner", "draft", [true, true, true, true]],
   ["other", "draft", [false, false, false, false]],
@@ -76,7 +79,7 @@ describe("project permissions", () => {
   });
 
   it("describeAccess gives the flags the interface needs", () => {
-    assert.deepEqual(describeAccess(actors.other, projects.public), {
+    assert.deepEqual(describeAccess(actors.other, projects.community), {
       canView: true,
       canCopyFrom: true,
       canEdit: false,
@@ -92,7 +95,7 @@ describe("project permissions", () => {
       canShare: true,
       canManage: true,
     });
-    assert.equal(describeAccess(null, projects.public).canView, false);
+    assert.equal(describeAccess(null, projects.community).canView, false);
   });
 });
 
@@ -109,21 +112,20 @@ describe("shared projects", () => {
 
   const cases: [string, Actor, ProjectAccessInfo, [boolean, boolean, boolean, boolean]][] = [
     ["a viewer only views", other, sharedAs("viewer"), [true, false, false, false]],
-    ["an editor edits and shares, but never manages", other, sharedAs("editor", { visibility: "public" }), [true, true, true, false]],
-    ["a private project is view only, even for someone saved as editor", other, sharedAs("editor"), [true, false, false, false]],
-    ["an editor cannot share when the owner turned it off", other, sharedAs("editor", { visibility: "public", allowEditorSharing: false }), [true, true, false, false]],
+    ["an editor edits and shares, but never manages", other, sharedAs("editor", { visibility: "organization", organizationId: ORG }), [true, true, true, false]],
+    ["people invited to a private project can be editors", other, sharedAs("editor"), [true, true, true, false]],
     ["a draft is closed to people it is shared with", other, sharedAs("editor", { isArchived: true }), [false, false, false, false]],
     ["a share with someone else gives nothing", other, { ...base, shares: [{ userId: ADMIN_ID, role: "editor" }] }, [false, false, false, false]],
     ["organization access lets a colleague view", colleague, org(), [true, false, false, false]],
-    ["organization access can let a colleague edit", colleague, org({ organizationRole: "editor" }), [true, true, true, false]],
+    ["Sync Community is view only, even with an organization role saved as editor", colleague, org({ organizationRole: "editor" }), [true, false, false, false]],
     ["organization access excludes other organizations", outsider, org({ organizationRole: "editor" }), [false, false, false, false]],
     ["organization access excludes people without one", other, org(), [false, false, false, false]],
     ["a missing organization on both sides is not a match", other, org({ organizationId: null }), [false, false, false, false]],
     ["an organization draft is closed", colleague, org({ isArchived: true }), [false, false, false, false]],
     ["a leftover organization on a private project gives nothing", colleague, { ...base, organizationId: ORG, organizationRole: "editor" }, [false, false, false, false]],
     ["the higher role wins: editor by name, organization viewer", colleague, { ...org(), shares: [{ userId: OTHER_ID, role: "editor" }] }, [true, true, true, false]],
-    ["the higher role wins: viewer by name, organization editor", colleague, { ...org({ organizationRole: "editor" }), shares: [{ userId: OTHER_ID, role: "viewer" }] }, [true, true, true, false]],
-    ["the owner shares even when editors may not", actors.owner, sharedAs("editor", { allowEditorSharing: false }), [true, true, true, true]],
+    ["an old organization editor role does not lift a viewer added by name", colleague, { ...org({ organizationRole: "editor" }), shares: [{ userId: OTHER_ID, role: "viewer" }] }, [true, false, false, false]],
+    ["the owner shares", actors.owner, sharedAs("editor"), [true, true, true, true]],
   ];
   for (const [title, actor, project, expected] of cases) it(title, () => assert.deepEqual(rights(actor, project), expected));
 });

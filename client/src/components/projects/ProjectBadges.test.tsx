@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { PurposeBadge, VisibilityBadge } from "./ProjectBadges";
 
 describe("VisibilityBadge", () => {
-  it("shows Private and Public in different colours", () => {
+  it("shows Private and Sync Community in different colours", () => {
     const { rerender } = render(<VisibilityBadge visibility="private" />);
     expect(screen.getByText("Private").className).toContain("blue");
-    rerender(<VisibilityBadge visibility="public" />);
-    expect(screen.getByText("Public").className).toContain("emerald");
+    rerender(<VisibilityBadge visibility="organization" />);
+    expect(screen.getByText("Sync Community").className).toContain("emerald");
   });
 });
 

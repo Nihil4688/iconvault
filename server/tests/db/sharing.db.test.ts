@@ -25,7 +25,7 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
     ann = await h.makeUser("ann", { organizationId: orgId });
     ben = await h.makeUser("ben", { organizationId: orgId });
     rival = await h.makeUser("rival", { organizationId: otherOrgId });
-    guest = await h.makeUser("guest");
+    guest = await h.makeUser("guest", { organizationId: null });
     admin = await h.makeUser("admin", { admin: true });
   });
   after(() => h?.stop());
@@ -59,25 +59,22 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
     assert.equal(await open(ann, id), 404);
   });
 
-  it("keeps a private project view only, also for someone who was an editor before", async () => {
+  it("lets people invited to a private project view or edit it, as chosen", async () => {
     const id = await make();
-    assert.equal((await share(owner, id, ann, "editor")).status, 400);
     assert.equal(await open(ann, id), 404);
-    await share(owner, id, ann);
-    const role = (value: string) => h.call(owner.token, "PATCH", `/api/projects/${id}/sharing/people/${ann.id}`, { role: value });
-    assert.equal((await role("editor")).status, 400);
-    await access(owner, id, { visibility: "organization" });
-    assert.equal((await role("editor")).status, 200);
+    assert.equal((await share(owner, id, ann, "editor")).status, 201);
     assert.ok((await addIcon(ann, id, "star")).status < 300);
-    const closed = (await access(owner, id, { visibility: "private" })).body;
-    assert.equal(closed.people.find((p: any) => p.id === ann.id).role, "viewer");
+    const role = (value: string) => h.call(owner.token, "PATCH", `/api/projects/${id}/sharing/people/${ann.id}`, { role: value });
+    assert.equal((await role("viewer")).status, 200);
     assert.equal(await open(ann, id), 200);
     assert.equal((await addIcon(ann, id, "moon")).status, 403);
     assert.equal((await share(ann, id, ben)).status, 403);
+    assert.equal((await role("editor")).status, 200);
+    assert.equal((await share(ann, id, ben)).status, 201);
   });
 
   it("lets an editor change content and add people, but not manage", async () => {
-    const id = await make(owner, { visibility: "public" });
+    const id = await make(owner, { visibility: "organization" });
     await share(owner, id, ann, "editor");
     assert.ok((await addIcon(ann, id, "heart")).status < 300);
     const added = await share(ann, id, ben, "editor");
@@ -85,15 +82,14 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
     assert.equal(added.body.people.find((p: any) => p.id === ben.id).addedBy, "ann");
     assert.equal((await h.call(ann.token, "DELETE", `/api/projects/${id}/sharing/people/${ben.id}`)).status, 403);
     assert.equal((await h.call(ann.token, "PATCH", `/api/projects/${id}/sharing/people/${ben.id}`, { role: "viewer" })).status, 403);
-    assert.equal((await access(ann, id, { visibility: "public" })).status, 403);
-    assert.equal((await access(ann, id, { allowEditorSharing: true })).status, 403);
+    assert.equal((await access(ann, id, { visibility: "private" })).status, 403);
     assert.equal((await h.call(ann.token, "DELETE", `/api/projects/${id}`)).status, 403);
-    assert.equal((await access(owner, id, { allowEditorSharing: false })).body.allowEditorSharing, false);
-    assert.equal((await share(ann, id, rival)).status, 403);
+    // The setting that let owners stop editors sharing is gone.
+    assert.equal((await access(owner, id, { allowEditorSharing: false })).status, 400);
   });
 
   it("does not change the role of someone who already has access", async () => {
-    const id = await make(owner, { visibility: "public" });
+    const id = await make(owner, { visibility: "organization" });
     await share(owner, id, ben, "editor");
     await share(owner, id, ann, "editor");
     assert.equal((await share(ann, id, ben, "viewer")).status, 409);
@@ -120,16 +116,21 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
     assert.equal((await post({ email: rival.email })).status, 201, "outsiders are added by email");
   });
 
-  it("opens organization projects to colleagues only, with the chosen role", async () => {
+  it("opens Sync Community projects to colleagues only, view only, and no longer accepts public", async () => {
     const id = await make();
     const set = await access(owner, id, { visibility: "organization" });
     assert.equal(set.status, 200, JSON.stringify(set.body));
     assert.equal(set.body.organization.name, "example.com");
     assert.deepEqual([await open(ann, id), await open(rival, id), await open(guest, id)], [200, 404, 404]);
     assert.equal((await addIcon(ann, id, "a")).status, 403);
-    await access(owner, id, { organizationRole: "editor" });
+    assert.equal((await access(owner, id, { organizationRole: "editor" })).status, 400);
+    assert.equal((await access(owner, id, { visibility: "public" })).status, 400);
+    assert.equal((await h.call(owner.token, "POST", "/api/projects", { name: "Never public", visibility: "public" })).status, 400);
+    // Invited by name as an editor, a colleague can still edit a Sync Community library.
+    await share(owner, id, ann, "editor");
     assert.ok((await addIcon(ann, id, "a")).status < 300);
     await access(owner, id, { visibility: "private" });
+    await h.call(owner.token, "DELETE", `/api/projects/${id}/sharing/people/${ann.id}`);
     assert.equal(await open(ann, id), 404);
     const guestProject = await make(guest);
     assert.equal((await access(guest, guestProject, { visibility: "organization" })).status, 400);
@@ -191,6 +192,8 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
   it("keeps drafts closed, and reopens them when active again", async () => {
     const id = await make();
     await share(owner, id, ann);
+    // Only a Community library can be a draft.
+    await h.makeCommunity(id);
     await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: true });
     assert.equal(await open(ann, id), 404);
     await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: false });
@@ -200,16 +203,15 @@ describe("sharing (HTTP, throwaway database)", { skip: hasDatabase ? false : "MO
   it("every list and search agrees with the permission rule", async () => {
     const group = (await h.call(owner.token, "POST", "/api/projects/groups", { name: "Secret group" })).body.id;
     const ids: string[] = [];
-    for (const visibility of ["private", "organization", "public"] as const) {
+    for (const visibility of ["private", "organization"] as const) {
       for (const role of [null, "viewer", "editor"] as const) {
         for (const draft of [false, true]) {
           const id = await make(owner, { groupId: group });
           await addIcon(owner, id, "zebraicon");
-          // Added while public, because a private project takes no editors.
-          await access(owner, id, { visibility: "public" });
           if (role) assert.equal((await share(owner, id, rival, role)).status, 201);
           await access(owner, id, { visibility });
-          if (draft) await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: true });
+          // A private library is never a draft.
+          if (draft && visibility !== "private") assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${id}`, { isArchived: true })).status, 200);
           ids.push(id);
         }
       }

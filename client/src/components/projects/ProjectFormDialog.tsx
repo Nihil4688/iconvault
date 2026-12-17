@@ -1,5 +1,5 @@
 // Edit a library's details: name, description, prefix, accent colour and who can see it. The type (sprite or font) is chosen once, when it is created (NewLibraryDialog). A server error is shown inside the dialog and nothing closes.
-import { Building2, Globe, Lock } from "lucide-react";
+import { Lock, Users } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { updateProject } from "../../api/projects";
 import type { ProjectDetail, ProjectSummary, ProjectVisibility } from "../../api/types";
@@ -91,8 +91,7 @@ function ProjectForm({ project, onClose, onSaved }: ProjectFormDialogProps & { p
         onChange={setVisibility}
         options={[
           { value: "private", label: "Private", description: "Only you and people you share it with.", icon: <Lock aria-hidden="true" className="h-4 w-4" /> },
-          { value: "public", label: "Public", description: "Listed in Community. Others can look at it and copy icons. Only you and editors you add can change it.", icon: <Globe aria-hidden="true" className="h-4 w-4" /> },
-          ...(project.visibility === "organization" ? [{ value: "organization" as const, label: "Organization", description: "Everyone in the owner's organization.", icon: <Building2 aria-hidden="true" className="h-4 w-4" /> }] : []),
+          { value: "organization", label: "Sync Community", description: "Listed in Community for everyone in the organization, view only. Only you and editors you invite can change it.", icon: <Users aria-hidden="true" className="h-4 w-4" /> },
         ]}
       />
       {serverError && (

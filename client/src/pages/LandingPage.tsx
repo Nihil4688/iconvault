@@ -18,8 +18,8 @@ const FEATURES: Array<{ title: string; text: string; Icon: LucideIcon }> = [
     Icon: Layers,
   },
   {
-    title: "Private or Public Libraries",
-    text: "Keep libraries private or share public icon libraries that teams and communities can reuse.",
+    title: "Private or Shared Libraries",
+    text: "Keep libraries to the people you invite, or share them with everyone in your organization through Community.",
     Icon: Lock,
   },
 ];
