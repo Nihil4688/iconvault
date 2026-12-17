@@ -112,7 +112,7 @@ describe("showing icons", () => {
       return { created: [added], replaced: [], skipped: [], errors: [], foldersCreated: 0 };
     });
 
-    await userEvent.click(screen.getByRole("button", { name: "Upload Icons" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Upload Icons" })[0] as HTMLElement);
     const fileInput = screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement;
     await userEvent.upload(fileInput, new File(["<svg/>"], "new.svg", { type: "image/svg+xml" }));
     await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
@@ -137,6 +137,70 @@ describe("showing icons", () => {
     setup();
     expect(await screen.findByRole("button", { name: "Open New icon" })).toBeInTheDocument();
     expect(within(card("New icon")).queryByText("New")).not.toBeInTheDocument();
+  });
+
+  it("opens and focuses the folder containing a replaced icon without marking it new", async () => {
+    const replaced = makeIcon({ id: "replaced-icon", name: "Archive", slug: "archive", folderId: "archive" });
+    listIcons.mockImplementation(async (_projectId, params = {}) =>
+      params.folderId === "archive" ? reply([replaced]) : reply([]),
+    );
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+
+    const context = setup({
+      selectedFolder: "ui",
+      folderList: {
+        folders: [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "archive", name: "Archive" })],
+        uncategorizedCount: 0,
+      },
+    });
+    context.selectFolder.mockImplementation((folder: WorkspaceContextValue["selectedFolder"]) => {
+      context.rerender({ selectedFolder: folder });
+    });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(iconsApi.findExistingIcons).mockResolvedValue({
+      total: 1,
+      matches: [{
+        name: "Archive.svg",
+        icon: {
+          id: replaced.id,
+          name: replaced.name,
+          slug: replaced.slug,
+          svg: replaced.svg ?? "",
+          canBeColorized: replaced.canBeColorized,
+          createdAt: replaced.createdAt,
+          updatedAt: replaced.updatedAt,
+        },
+      }],
+    });
+    vi.mocked(iconsApi.uploadIcons).mockResolvedValue({
+      created: [],
+      replaced: [replaced],
+      skipped: [],
+      errors: [],
+      foldersCreated: 0,
+    });
+
+    await screen.findByText("This folder is empty.");
+    await userEvent.click(screen.getAllByRole("button", { name: "Upload Icons" })[0] as HTMLElement);
+    await userEvent.upload(
+      screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement,
+      new File(["<svg/>"], "Archive.svg", { type: "image/svg+xml" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /If an Icon with That Name Exists:/i }));
+    await userEvent.click(
+      within(screen.getByRole("menu", { name: "If an Icon with That Name Exists" }))
+        .getByRole("menuitemradio", { name: "Replace It (the Old One Is Kept as a Version)" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confirm Duplicate Icons" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Yes, Replace" }));
+
+    await waitFor(() => expect(context.selectFolder).toHaveBeenCalledWith("archive"));
+    expect(await screen.findByRole("button", { name: "Open Archive" })).toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" }));
+    expect(within(card("Archive")).queryByText("New")).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull();
   });
 
   it("shows a loading state, then the icons with how many are shown", async () => {

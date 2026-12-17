@@ -6,6 +6,13 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Focus replaced icons in their existing folder
+
+- **What changed:** After an upload, copy, or paste replaces an existing icon, the Icons view switches to that icon's existing folder and scrolls it into view. Replaced icons are not marked as new; newly created icons in a mixed result still receive their New badge.
+- **Why:** Requested by the user.
+- **Main files:** `client/src/components/workspace/IconsTab.tsx`, `client/src/components/workspace/IconsTab.test.tsx`.
+- **Tested:** 2 focused upload/focus tests pass; client type-check and ESLint pass.
+
 ## 2026-12-17: Uploads only from icon folders
 
 - **What changed:** The Upload Icons action is hidden in All Icons and remains available from Uncategorized or a folder. The empty All Icons state directs editors to choose a folder to upload. All Icons continues to show the project-wide icon list, including Uncategorized and folder contents.

@@ -137,13 +137,14 @@ export default function IconsTab() {
     setStoredNewIcons({ key: newIconKey, ids });
   }, [folderRoute, newIconKey]);
 
-  function focusNewIcons(iconsToFocus: IconItem[]) {
+  function focusIcons(iconsToFocus: IconItem[], { markAsNew = true, openFolder = false } = {}) {
     if (iconsToFocus.length === 0) return;
-    updateNewIconIds(iconsToFocus.map((icon) => icon.id));
+    if (markAsNew) updateNewIconIds(iconsToFocus.map((icon) => icon.id));
     const target = iconsToFocus[iconsToFocus.length - 1];
+    focusedIconIds.current.delete(target.id);
     pendingFocusId.current = target.id;
     setSearchText("");
-    const changesFolder = selectedFolder !== "all" && currentFolderId !== target.folderId;
+    const changesFolder = (selectedFolder !== "all" && currentFolderId !== target.folderId) || (openFolder && selectedFolder === "all");
     const focusFolder = changesFolder ? target.folderId ?? "root" : selectedFolder;
     const focusFilterKey = [project.id, focusFolder, "", sort].join("|");
     const revealLimit = changesFolder || search || searchText.trim()
@@ -153,6 +154,15 @@ export default function IconsTab() {
     if (changesFolder) {
       preserveNewBadgesForFolderChange.current = true;
       selectFolder(target.folderId ?? "root");
+    }
+  }
+
+  function focusUploadResults(created: IconItem[], replaced: IconItem[]) {
+    if (replaced.length > 0) {
+      updateNewIconIds(created.map((icon) => icon.id));
+      focusIcons(replaced, { markAsNew: false, openFolder: true });
+    } else {
+      focusIcons(created);
     }
   }
 
@@ -424,16 +434,17 @@ export default function IconsTab() {
         defaultFolderId={currentFolderId}
         onClose={() => setDialog(null)}
         onUploaded={(summary) => {
-          focusNewIcons(summary.created);
+          focusUploadResults(summary.created, summary.replaced);
           if (summary.created.length + summary.replaced.length > 0) refreshAll();
         }}
         onCopied={(summary) => {
-          focusNewIcons(summary.created);
+          focusUploadResults(summary.created, summary.replaced);
           refreshAll();
           showToast(describeAdded(summary), summary.created.length + summary.replaced.length > 0 ? "success" : "warning");
         }}
         onPasted={(result) => {
-          if (result.outcome === "created") focusNewIcons([result.icon]);
+          if (result.outcome === "created") focusIcons([result.icon]);
+          else if (result.outcome === "replaced") focusIcons([result.icon], { markAsNew: false, openFolder: true });
           refreshAll();
           if (result.outcome !== "skipped") showToast(`${result.outcome === "created" ? "Added" : "Replaced"} “${result.icon.name}”.`, "success");
         }}
