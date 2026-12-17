@@ -1,5 +1,6 @@
 // One library on the home screen: its type, a Share button and the actions menu, five of its icons, its name with the icon count and last change, and a last line that depends on where the card is. In My libraries that line says who can open it, in Shared and Community who created it; your own libraries in Community also get the Draft / Published switch. The whole card opens the library (a stretched link on the name), and the controls sit above it.
 import { Archive, ArchiveRestore, Building2, Check, Copy, Globe, Lock, Pencil, Share2, Trash2, Users } from "lucide-react";
+import type { DragEvent } from "react";
 import { Link } from "react-router-dom";
 import type { ProjectSummary } from "../../api/types";
 import aiIconUrl from "../../assets/ai-icon.svg";
@@ -20,8 +21,15 @@ export type ProjectCardActions = {
   onDelete: (project: ProjectSummary) => void;
 };
 
-// `category` is the part of the screen the card is in. `highlight` marks the search text in the name.
-type ProjectCardProps = ProjectCardActions & { project: ProjectSummary; category: LibraryCategory; currentUserId: string; highlight?: string };
+// `category` is the part of the screen the card is in. `highlight` marks the search text in the name. `dragHandle` makes the card something you can drag into a group (your own libraries); `dragging` dims it while it is being dragged.
+type ProjectCardProps = ProjectCardActions & {
+  project: ProjectSummary;
+  category: LibraryCategory;
+  currentUserId: string;
+  highlight?: string;
+  dragHandle?: { draggable: boolean; onDragStart: (event: DragEvent) => void; onDragEnd: () => void };
+  dragging?: boolean;
+};
 
 const STATUS_CHOICES = [
   { draft: true, label: "Draft", Icon: Pencil, on: "bg-draft-soft text-draft-strong" },
@@ -36,7 +44,7 @@ function accessOf(project: ProjectSummary) {
   return { Icon: Lock, text: "Only you" };
 }
 
-export default function ProjectCard({ project, category, currentUserId, highlight, onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardProps) {
+export default function ProjectCard({ project, category, currentUserId, highlight, dragHandle, dragging = false, onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardProps) {
   const mine = project.owner.id === currentUserId;
   const hasSwitch = category === "community" && mine;
   const creator = mine ? "You" : project.owner.displayName;
@@ -63,7 +71,14 @@ export default function ProjectCard({ project, category, currentUserId, highligh
   }
 
   return (
-    <li className="relative flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground shadow-sm transition-shadow hover:shadow-[0_4px_12px_-2px_rgb(0_0_0/0.12),0_0_0_1px_hsl(var(--input))]">
+    <li
+      {...dragHandle}
+      aria-roledescription={dragHandle ? "draggable library" : undefined}
+      className={cn(
+        "relative flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground shadow-sm transition-[box-shadow,opacity] hover:shadow-[0_4px_12px_-2px_rgb(0_0_0/0.12),0_0_0_1px_hsl(var(--input))]",
+        dragging && "opacity-40",
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <PurposeBadge purpose={project.purpose} />
@@ -101,7 +116,7 @@ export default function ProjectCard({ project, category, currentUserId, highligh
 
       <div className="min-w-0">
         <h4 title={project.name} className="truncate text-sm font-semibold tracking-[-0.005em]">
-          <Link to={`/projects/${project.id}`} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring">
+          <Link to={`/projects/${project.id}`} draggable={dragHandle ? false : undefined} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring">
             <HighlightText text={project.name} query={highlight} />
           </Link>
         </h4>

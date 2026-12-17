@@ -232,6 +232,36 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
   });
 
   describe("project groups", () => {
+    it("keeps the order the owner arranges, puts groups made later first, and moves libraries between groups", async () => {
+      const arranger = await h.makeUser("arranger");
+      const make = async (name: string) => (await h.call(arranger.token, "POST", "/api/projects/groups", { name })).body.id as string;
+      const [a, b, c] = [await make("Arrange A"), await make("Arrange B"), await make("Arrange C")];
+      const names = async () => (await h.call(arranger.token, "GET", "/api/projects/groups")).body.groups.map((group: { name: string }) => group.name);
+      assert.deepEqual(await names(), ["Arrange C", "Arrange B", "Arrange A"]);
+
+      const r = await h.call(arranger.token, "PUT", "/api/projects/groups/order", { groupIds: [b, a, c] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body.groups.map((group: { name: string }) => group.name), ["Arrange B", "Arrange A", "Arrange C"]);
+      assert.equal((await h.call(arranger.token, "PATCH", `/api/projects/groups/${c}`, { name: "Arrange C2" })).status, 200);
+      await make("Arrange D");
+      assert.deepEqual(await names(), ["Arrange D", "Arrange B", "Arrange A", "Arrange C2"]);
+
+      const library = (await h.call(arranger.token, "POST", "/api/projects", { name: "Movable", groupId: a })).body;
+      const moved = await h.call(arranger.token, "PATCH", `/api/projects/${library.id}`, { groupId: b });
+      assert.equal(moved.status, 200, JSON.stringify(moved.body));
+      assert.equal(moved.body.groupId, b);
+      assert.equal((await h.call(arranger.token, "PATCH", `/api/projects/${library.id}`, { groupId: null })).body.groupId, null);
+    });
+
+    it("only lets people arrange their own groups, each once", async () => {
+      const keeper = await h.makeUser("keeper");
+      const mine = (await h.call(keeper.token, "POST", "/api/projects/groups", { name: "Keeper only order" })).body.id;
+      assert.equal((await h.call(null, "PUT", "/api/projects/groups/order", { groupIds: [mine] })).status, 401);
+      assert.equal((await h.call(other.token, "PUT", "/api/projects/groups/order", { groupIds: [mine] })).status, 400);
+      assert.equal((await h.call(keeper.token, "PUT", "/api/projects/groups/order", { groupIds: [mine, mine] })).status, 400);
+      assert.equal((await h.call(keeper.token, "PUT", "/api/projects/groups/order", { groupIds: ["nope"] })).status, 400);
+    });
+
     it("sorts groups by most recently added or updated, independent of their names", async () => {
       const older = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Alpha group" });
       const newer = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Zulu group" });

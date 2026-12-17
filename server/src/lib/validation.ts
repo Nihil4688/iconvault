@@ -42,6 +42,19 @@ export const createProjectSchema = z
 
 export const createProjectGroupSchema = z.object({ name: projectGroupName }).strict();
 export const updateProjectGroupSchema = z.object({ name: projectGroupName }).strict();
+// The user's own groups in the order they want them, first to last.
+export const reorderProjectGroupsSchema = z.object({ groupIds: z.array(objectId).max(500) }).strict();
+
+// A font library's Unicode starting point, changed from Settings (this renumbers the icons).
+export const startCodepointSchema = z
+  .object({
+    startCodepoint: z
+      .string()
+      .trim()
+      .transform((value) => value.toUpperCase())
+      .pipe(z.string().regex(/^[0-9A-F]{4}$/, "use 4 hex digits, for example E001")),
+  })
+  .strict();
 
 // Purpose is deliberately absent: it cannot change after creation.
 export const updateProjectSchema = z
@@ -149,6 +162,13 @@ const textBool = z.enum(["true", "false"]).transform((value) => value === "true"
 const flexibleBool = z.union([z.boolean(), textBool]);
 
 export const iconIdsSchema = z.object({ iconIds }).strict();
+
+// The names of files about to be uploaded (or pasted), to find the ones the library already has.
+export const existingIconsSchema = z
+  .object({
+    names: z.array(z.string().min(1).max(300)).min(1).max(5000),
+  })
+  .strict();
 
 export const pasteIconSchema = z
   .object({

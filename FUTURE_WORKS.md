@@ -23,5 +23,8 @@ Both were found by reading the code on 2026-12-16. Neither has been reproduced i
 - [ ] **Decide with the manager: can editors share projects?** Currently yes (option B). To switch to owner only (option A), change `EDITORS_CAN_SHARE_BY_DEFAULT` in `server/src/lib/permissions.ts` to `false`. This no longer affects private libraries, which are view only.
 - [ ] **Confirm the parts the new design does not show** (listed in the 2026-12-16 redesign reply): import, icon search, status and sort, mobile layout, and where new libraries ask for description, prefix and colour.
 - [ ] **Server messages still say "project"**, for example "Project name … already exists". Change them together with the MCP tools and their tests.
+- [ ] **Check font files for duplicate names before uploading.** The new duplicate confirmation covers SVGs, sprites, METROP files and ZIPs, but not TTF/WOFF fonts, whose glyph names are only read on the server. The font import already has a dry run that could feed the same box.
+- [ ] **Drag and drop on touch screens.** The browser's own drag and drop does not work with fingers on phones and tablets; there the group menu (Move up / Move down) and Edit Details still work.
+- [ ] **Keep the Unicode starting point in library exports.** Export / import of a whole library does not carry `startCodepoint` yet, so an imported copy starts at E001.
 - [ ] **Invite people who have never signed in.** For now a person must sign in once before a project can be shared with them.
 - [ ] **Email people when a project is shared with them.** For now it only appears under Shared With Me.

@@ -19,6 +19,7 @@ export function makeProject(over: Partial<ProjectSummary> = {}): ProjectSummary 
     prefix: "icon",
     color: "#2563eb",
     purpose: "sprite",
+    startCodepoint: "E001",
     visibility: "private",
     sharedWithMe: false,
     sharedCount: 0,

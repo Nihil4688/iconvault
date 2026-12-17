@@ -112,10 +112,17 @@ export const projectSchema = new Schema(
       default: 0,
       min: 0,
     },
-    // Highest codepoint assigned automatically during upload. Manual edits do not affect the next upload value.
+    // Where this library's Unicode values begin (4 upper-case hex digits in E000 to F8FF). Uploads to a new library start here; changing it in Settings renumbers every icon from it.
+    startCodepoint: {
+      type: String,
+      uppercase: true,
+      match: /^[0-9A-F]{4}$/,
+      default: "E001",
+    },
+    // Highest codepoint assigned automatically during upload. Manual edits do not affect the next upload value. One below the start (so DFFF at most) when a library starting at E000 has no icons yet.
     uploadCodepointHighWatermark: {
       type: Number,
-      min: 0xe000,
+      min: 0xdfff,
       max: 0xf8ff,
     },
     // Like fontBuildCount, for the Sprite Builder's kept ZIPs.

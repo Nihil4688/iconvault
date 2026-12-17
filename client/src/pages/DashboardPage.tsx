@@ -1,10 +1,10 @@
 // The signed-in home screen, the library manager: a sidebar (Home, My libraries, Shared, Community and their groups), a bar with the search, type filter and New library, and the libraries as cards in their groups. The place and the filters are kept in the address, so Back works and links can be shared. A search of two or more characters also finds icons across libraries, which can be copied into one of the person's own.
-import { ArrowRight, ArrowUpDown, ChevronDown, Folder, Globe, ListFilter, Plus, Search, User, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, ArrowUpDown, ChevronDown, Folder, Globe, GripVertical, ListFilter, Plus, Search, User, Users, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { searchIcons } from "../api/icons";
-import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listAllProjects, listProjectGroups, updateProject } from "../api/projects";
+import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listAllProjects, listProjectGroups, reorderProjectGroups, updateProject } from "../api/projects";
 import type { IconSearchResult, ProjectGroup, ProjectSummary } from "../api/types";
 import CopyToProjectDialog from "../components/projects/CopyToProjectDialog";
 import LibraryNav from "../components/projects/LibraryNav";
@@ -14,6 +14,7 @@ import ProjectCard from "../components/projects/ProjectCard";
 import ProjectFormDialog from "../components/projects/ProjectFormDialog";
 import ProjectGroupDialog from "../components/projects/ProjectGroupDialog";
 import ShareProjectDialog from "../components/projects/ShareProjectDialog";
+import { dropClass, reorder, useLibraryDrag } from "../components/projects/useLibraryDrag";
 import { Button } from "../components/ui/Button";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import DropdownSelect from "../components/ui/DropdownSelect";
@@ -57,6 +58,16 @@ function oneOf<T extends string>(value: string | null, allowed: readonly T[], fa
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+// The groups in the order just arranged here (until the server's list catches up); groups not in that order, such as one made since, come first, as the server puts them.
+function arrangeGroups(groups: ProjectGroup[], order: string[] | null): ProjectGroup[] {
+  if (!order) return groups;
+  const rank = (group: ProjectGroup) => (group.canManage ? order.indexOf(group.id) : -1);
+  const own = groups.filter((group) => group.canManage);
+  const sorted = [...own].sort((a, b) => rank(a) - rank(b));
+  let next = 0;
+  return groups.map((group) => (group.canManage ? (sorted[next++] as ProjectGroup) : group));
+}
+
 // One value for each category.
 function perCategory<T>(value: (category: LibraryCategory) => T): Record<LibraryCategory, T> {
   return { mine: value("mine"), shared: value("shared"), community: value("community") };
@@ -96,7 +107,10 @@ export default function DashboardPage() {
 
   const projects = useResource("libraries", listAllProjects);
   const projectGroups = useResource("project-groups", listProjectGroups);
-  const groups = projectGroups.data ?? [];
+  // Drag and drop shows its result at once; the server is told in the background and the change is undone if it refuses.
+  const [movedLibraries, setMovedLibraries] = useState<Record<string, string | null>>({});
+  const [groupOrder, setGroupOrder] = useState<string[] | null>(null);
+  const groups = arrangeGroups(projectGroups.data ?? [], groupOrder);
   const iconResults = useResource(iconQuery.length >= 2 ? `icons:${iconQuery}` : null, () => searchIcons(iconQuery, { limit: 24 }));
   const showIcons = query.length >= 2 && iconQuery.length >= 2;
   const iconsFound = showIcons && (iconResults.data?.total ?? 0) > 0;
@@ -161,8 +175,48 @@ export default function DashboardPage() {
     }
   }
 
+  // Moves one of your libraries into a group (null: General). Undo puts it back. `from` is where it is now; Undo passes it, since this screen may not have caught up yet.
+  async function moveLibrary(libraryId: string, nextGroup: string | null, from?: string | null) {
+    const library = (projects.data ?? []).find((project) => project.id === libraryId);
+    if (!library) return;
+    const previous = from !== undefined ? from : libraryId in movedLibraries ? (movedLibraries[libraryId] ?? null) : library.groupId;
+    if (previous === nextGroup) return;
+    setMovedLibraries((current) => ({ ...current, [libraryId]: nextGroup }));
+    try {
+      await updateProject(libraryId, { groupId: nextGroup });
+      projects.reload();
+      projectGroups.reload();
+      const where = nextGroup ? groups.find((group) => group.id === nextGroup)?.name ?? "the group" : "General";
+      showToast(`Moved “${library.name}” to ${where}.`, "success", [{ label: "Undo", onClick: () => void moveLibrary(libraryId, previous, nextGroup) }]);
+    } catch (err) {
+      setMovedLibraries((current) => ({ ...current, [libraryId]: previous }));
+      showToast(err instanceof Error ? err.message : "Could not move the library.", "error");
+    }
+  }
+
+  // Saves a new order for your own groups.
+  async function arrange(nextIds: string[]) {
+    const before = groups.filter((group) => group.canManage).map((group) => group.id);
+    if (nextIds.join() === before.join()) return;
+    setGroupOrder(nextIds);
+    try {
+      await reorderProjectGroups(nextIds);
+    } catch (err) {
+      setGroupOrder(before);
+      showToast(err instanceof Error ? err.message : "Could not save the order of the groups.", "error");
+    }
+  }
+
+  const ownGroupIds = groups.filter((group) => group.canManage).map((group) => group.id);
+  const drag = useLibraryDrag({
+    onMoveLibrary: (libraryId, nextGroup) => void moveLibrary(libraryId, nextGroup),
+    onMoveGroup: (moved, target, place) => void arrange(reorder(ownGroupIds, moved, target, place)),
+  });
+
   // Everything that has a place on this screen. Admins also receive other people's private libraries and drafts; those are in Manage Libraries.
-  const libraries = (projects.data ?? []).filter((project) => CATEGORIES.some((category) => inCategory(project, category, userId)));
+  const libraries = (projects.data ?? [])
+    .map((project) => (project.id in movedLibraries ? { ...project, groupId: movedLibraries[project.id] ?? null } : project))
+    .filter((project) => CATEGORIES.some((category) => inCategory(project, category, userId)));
   const filtered = query !== "" || type !== "all" || status !== "all";
   const matching = sortLibraries(libraries, sort).filter(
     (project) => project.name.toLowerCase().includes(query.toLowerCase()) && (type === "all" || project.purpose === type) && (status === "all" || project.isArchived === (status === "archived")),
@@ -190,10 +244,24 @@ export default function DashboardPage() {
     const preview = groupId === null && total > PREVIEW + 1;
     const shown = groupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
     const left = total - shown.length;
+    // Your own libraries can be dragged between your groups; your own groups can be dragged to reorder them.
+    const droppable = category === "mine";
+    const ownGroup = droppable && entry.group?.canManage ? entry.group : null;
+    const dropKey = `page:${entry.id}`;
+    const dropState = droppable ? drag.stateOf(dropKey) : null;
     return (
-      <div key={key} className="space-y-2.5">
+      <div
+        key={key}
+        {...(droppable ? drag.dropTarget(entry.id, dropKey, ownGroup !== null) : {})}
+        className={cn(
+          "relative space-y-2.5 rounded-xl transition-colors",
+          dropState === "library" ? "bg-primary/5 outline-2 outline-offset-4 outline-dashed outline-primary" : dropClass(dropState),
+          drag.active?.kind === "group" && drag.active.id === entry.id && "opacity-40",
+        )}
+      >
         <div className="flex items-center justify-between gap-3">
-          <h3 className="flex min-w-0">
+          <h3 {...(ownGroup ? drag.groupHandle(ownGroup) : {})} title={ownGroup ? "Drag to reorder groups" : undefined} className={cn("group/head flex min-w-0 items-center", ownGroup && "cursor-grab active:cursor-grabbing")}>
+            {ownGroup && <GripVertical aria-hidden="true" className="-ml-5 mr-1 h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/head:opacity-100" />}
             <button
               type="button"
               aria-expanded={open}
@@ -214,7 +282,7 @@ export default function DashboardPage() {
             </button>
           )}
         </div>
-        {open && total === 0 && <p className="rounded-lg border border-dashed border-input px-4 py-3.5 text-[13px] text-muted-foreground">Empty group. Create a library and pick this group.</p>}
+        {open && total === 0 && <p className="rounded-lg border border-dashed border-input px-4 py-3.5 text-[13px] text-muted-foreground">Empty group. Drag a library here, or create one and pick this group.</p>}
         {open && total > 0 && (
           <ul className={GRID}>
             {shown.map((project) => (
@@ -224,6 +292,8 @@ export default function DashboardPage() {
                 category={category}
                 currentUserId={userId}
                 highlight={query}
+                dragHandle={category === "mine" && project.owner.id === userId ? drag.libraryHandle(project) : undefined}
+                dragging={drag.active?.kind === "library" && drag.active.id === project.id}
                 onEdit={setEditing}
                 onDuplicate={handleDuplicate}
                 onShare={setSharing}
@@ -303,6 +373,12 @@ export default function DashboardPage() {
         }}
         onRenameGroup={setRenamingGroup}
         onDeleteGroup={setDeletingGroup}
+        drag={drag}
+        onMoveGroup={(group, by) => {
+          const at = ownGroupIds.indexOf(group.id);
+          const target = ownGroupIds[at + by];
+          if (target) void arrange(reorder(ownGroupIds, group.id, target, by < 0 ? "before" : "after"));
+        }}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

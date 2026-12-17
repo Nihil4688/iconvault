@@ -52,6 +52,8 @@ export type ProjectSummary = {
   prefix: string;
   color: string;
   purpose: ProjectPurpose;
+  // Where the library's Unicode values begin, e.g. "E001". Changed in Settings (font libraries).
+  startCodepoint: string;
   visibility: ProjectVisibility;
   // True when the signed-in user was added to the project by name.
   sharedWithMe: boolean;
@@ -162,6 +164,12 @@ export type UploadOptions = {
   optimize?: boolean;
   tags?: string[];
   codepoints?: (string | null)[];
+};
+
+// Icons the library already has under names about to be uploaded. `total` counts them all; `matches` holds the first 200.
+export type ExistingIcons = {
+  total: number;
+  matches: { name: string; icon: { id: string; name: string; slug: string; svg: string; canBeColorized: boolean; createdAt: string; updatedAt: string } }[];
 };
 
 export type UploadSummary = {

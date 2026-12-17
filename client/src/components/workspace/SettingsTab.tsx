@@ -14,6 +14,7 @@ import { triggerBrowserDownload } from "../../utils/zipBundle";
 import TransferProjectDialog from "../admin/TransferProjectDialog";
 import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import StartCodepointSettings from "./StartCodepointSettings";
 import Dialog from "../ui/Dialog";
 import { SelectField, TextAreaField, TextField } from "../ui/Fields";
 import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
@@ -21,7 +22,7 @@ import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
 const card = "rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6";
 
 export default function SettingsTab() {
-  const { project, refreshProject } = useWorkspace();
+  const { project, refreshProject, refreshIcons } = useWorkspace();
   const { showToast } = useToast();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
@@ -255,6 +256,17 @@ export default function SettingsTab() {
           </div>
         </form>
       </section>
+
+      {isFont && (
+        <StartCodepointSettings
+          project={project}
+          className={card}
+          onChanged={() => {
+            refreshProject();
+            refreshIcons();
+          }}
+        />
+      )}
 
       <section aria-labelledby="settings-export" className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">

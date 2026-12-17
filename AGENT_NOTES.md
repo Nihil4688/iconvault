@@ -6,6 +6,36 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-17: Drag and drop for groups and libraries
+
+- **Branch:** `share-module`
+- **What changed:** on the home screen you can drag your own library cards onto one of your groups (in the sidebar or a group section on the page) to move them there; while dragging, the sidebar also offers "General (no group)" to take a library out of its group. You can drag your own groups (a sidebar row, or a group heading on the page, which shows a grip on hover) above or below another to change their order. The move shows at once with a toast and Undo; if the server refuses, it goes back. Feedback: the dragged item dims, a group that would take a library gets a blue ring, and a blue line shows where a group would go. Keyboard: Move up / Move down in each group's menu (moving a library already works through Edit Details or Settings). Only your own libraries and groups can be dragged; Shared and Community stay as they are.
+- **Server:** groups have a `position` (null until the owner arranges them; those come first, newest first, as before). New `PUT /api/projects/groups/order` with `{ groupIds }`, owner's groups only, each once. Moving a library uses the existing `PATCH /api/projects/:id` with `groupId`.
+- **Why:** requested by the user.
+- **Main files:** client `components/projects/useLibraryDrag.ts` (new), `LibraryNav.tsx`, `ProjectCard.tsx`, `pages/DashboardPage.tsx`, `api/projects.ts`; server `models/ProjectGroup.ts`, `services/projectService.ts`, `routes/projectRoutes.ts`, `lib/validation.ts`.
+- **Tested:** 7 home screen tests (drop on sidebar and page, General, same group, refused move, reorder, keyboard, refused order, only your own). 2 database tests for the order. Checked in a browser with made-up libraries: the ring, the line, the move saved, and the group order kept after a reload. Touch screens are not covered (see FUTURE_WORKS.md).
+- **Committed:** yes, on `share-module`.
+
+## 2026-12-17: Unicode Starting Point moves to Settings
+
+- **Branch:** `share-module`
+- **What changed:** font libraries now store where their Unicode values begin (`startCodepoint`, default E001). Settings has a new "Unicode Starting Point" section (owners and admins). Changing it asks first, then renumbers every icon that has a value from the new start, in its current Unicode order with no gaps (as the user chose); icons in the trash come after the active ones so a restore cannot clash; new uploads continue after the last one; a new library's first upload starts at the starting point. In the Font Builder the field is read only and shows the saved value, with a note pointing to Settings. The Font Builder no longer changes the start from the chosen icons or offers to rebase codepoints itself. Sprite libraries are unchanged (the user chose font libraries only).
+- **Server:** `PUT /api/projects/:id/start-codepoint` (manage permission, font libraries only, E000 to F8FF, refuses a start that would run past F8FF and says the highest one that fits). No transactions are used in this codebase, so icons first get temporary values above the font range that keep their order, then their final ones; running it again finishes an interrupted change. Duplicating a library keeps its starting point.
+- **Why:** requested by the user.
+- **Main files:** client `components/workspace/StartCodepointSettings.tsx` (new), `SettingsTab.tsx`, `FontTab.tsx`, `lib/fontDefaults.ts`, `api/projects.ts`, `api/types.ts`; server `models/Project.ts`, `services/codepointService.ts`, `services/projectService.ts`, `routes/projectRoutes.ts`, `lib/validation.ts`.
+- **Tested:** 8 Settings tests and 2 Font Builder tests; 3 database tests (renumbering, trash, upload counter, first upload, refusals, permissions). Checked in a browser: E001 to E101 renumbered five icons to E101–E105, and the Font Builder showed E101 read only.
+- **Committed:** yes, on `share-module`.
+
+## 2026-12-17: Confirm before uploading icons whose names exist
+
+- **Branch:** `share-module`
+- **What changed:** before an upload or paste, the app asks the server which names the library already has. If any, a "Confirm Duplicate Icons" box (in the style of the Windows folder-merge box the user sent) lists each existing icon (preview, name, last change) next to the new file, names the chosen action (Keep Both, Replace It or Skip) and what it will do, and asks Yes / No. No goes back to the form with nothing sent; Yes runs the upload exactly as before. It covers SVG files, sprites, METROP files, the SVGs inside a ZIP (read in the browser with `fflate`, now a client package too) and pasted code. Font files (TTF, WOFF and so on) are not checked first, since their glyph names are only known on the server. If the check fails, the box says so and nothing is uploaded.
+- **Server:** `POST /api/projects/:id/icons/existing` with `{ names }` (edit permission), using the upload's own naming rule; returns the total and the first 200 matches.
+- **Why:** requested by the user.
+- **Main files:** client `components/workspace/DuplicateIconsDialog.tsx` (new), `UploadDialog.tsx`, `lib/upload.ts`, `lib/readFile.ts`, `api/icons.ts`, `package.json`; server `services/iconService.ts`, `routes/iconRoutes.ts`, `lib/validation.ts`.
+- **Tested:** 5 upload dialog tests and 2 database tests. Checked in a browser: a ZIP with home, star and minus listed home and star; Keep Both added home-1, star-1 and minus.
+- **Committed:** yes, on `share-module`.
+
 ## 2026-12-17: Merged main into share-module
 
 - **Branch:** `share-module`

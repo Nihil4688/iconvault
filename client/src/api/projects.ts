@@ -18,6 +18,12 @@ export async function listAllProjects(): Promise<ProjectSummary[]> {
   }
 }
 
+// Saves the order of your own groups, first to last, and returns the groups in their new order.
+export async function reorderProjectGroups(groupIds: string[]): Promise<ProjectGroup[]> {
+  const { data } = await http.put<{ groups: ProjectGroup[] }>("/api/projects/groups/order", { groupIds });
+  return data.groups;
+}
+
 export async function listProjectGroups(): Promise<ProjectGroup[]> {
   const { data } = await http.get<{ groups: ProjectGroup[] }>("/api/projects/groups");
   return data.groups;
@@ -45,6 +51,12 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectD
 
 export async function getProject(projectId: string): Promise<ProjectDetail> {
   const { data } = await http.get<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`);
+  return data;
+}
+
+// Font libraries: where the Unicode values begin. Every icon is renumbered from it, in its current order.
+export async function setStartCodepoint(projectId: string, startCodepoint: string): Promise<{ startCodepoint: string; renumbered: number }> {
+  const { data } = await http.put<{ startCodepoint: string; renumbered: number }>(`/api/projects/${encodeURIComponent(projectId)}/start-codepoint`, { startCodepoint });
   return data;
 }
 

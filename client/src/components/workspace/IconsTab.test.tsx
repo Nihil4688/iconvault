@@ -83,6 +83,7 @@ const card = (name: string) => screen.getByRole("button", { name: `Open ${name}`
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(iconsApi.findExistingIcons).mockResolvedValue({ total: 0, matches: [] });
   window.localStorage.clear();
   window.sessionStorage.clear();
   Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");

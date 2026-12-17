@@ -1,5 +1,5 @@
 // Tests for the home screen (the library manager): where each library is listed, groups, search and filters, creating a library, the Draft / Published switch, sharing, the card menu, icon search, and failures.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,7 +104,7 @@ describe("where libraries are listed", () => {
   it("shows the owner's empty groups, but not while a filter is on", async () => {
     api.listProjectGroups.mockResolvedValue([EMPTY_GROUP]);
     renderPage();
-    expect(await screen.findByText("Empty group. Create a library and pick this group.")).toBeInTheDocument();
+    expect(await screen.findByText("Empty group. Drag a library here, or create one and pick this group.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Font 0" }));
     expect(screen.queryByText(/Empty group/)).not.toBeInTheDocument();
   });
@@ -405,6 +405,136 @@ describe("groups", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete group" }));
     expect(api.deleteProjectGroup).toHaveBeenCalledWith("g1");
     await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
+  });
+});
+
+describe("drag and drop", () => {
+  // The browser's drag events, with a shared dataTransfer like a real drag.
+  function dragTo(source: HTMLElement, target: HTMLElement, { lowerHalf = false } = {}) {
+    const dataTransfer = { data: {} as Record<string, string>, setData(type: string, value: string) { this.data[type] = value; }, getData(type: string) { return this.data[type] ?? ""; }, effectAllowed: "", dropEffect: "" };
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: 100, height: 40, bottom: 140, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}) });
+    const clientY = lowerHalf ? 135 : 105;
+    // The test DOM leaves clientY out of drag events, so it is set by hand.
+    const at = (make: typeof createEvent.dragOver) => {
+      const event = make(target, { dataTransfer });
+      Object.defineProperty(event, "clientY", { value: clientY });
+      fireEvent(target, event);
+    };
+    fireEvent.dragStart(source, { dataTransfer });
+    at(createEvent.dragEnter);
+    at(createEvent.dragOver);
+    return {
+      drop: () => {
+        at(createEvent.drop);
+        fireEvent.dragEnd(source, { dataTransfer });
+      },
+    };
+  }
+  const navRow = (name: string) => within(nav()).getByRole("button", { name: new RegExp(`^${name}`) }).parentElement as HTMLElement;
+  const groupSection = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`), expanded: true }).closest("h3")?.parentElement?.parentElement as HTMLElement;
+
+  it("moves your library into a group dropped on in the sidebar, at once, with Undo", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", groupId: "g1" }), makeProject({ id: "p2", name: "Loose" })]);
+    renderPage("/dashboard?tab=mine");
+    const mine = await category("My libraries");
+    const card = cardOf("Core", mine);
+    expect(card).toHaveAttribute("draggable", "true");
+    const target = navRow("Marketing");
+    const drag = dragTo(card, target);
+    expect(target).toHaveClass("ring-primary");
+    expect(card).toHaveClass("opacity-40");
+    drag.drop();
+
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledWith("p1", { groupId: "g2" }));
+    expect(within(groupSection("Marketing")).getByRole("link", { name: "Core" })).toBeInTheDocument();
+    expect(await screen.findByText("Moved “Core” to Marketing.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.updateProject).toHaveBeenLastCalledWith("p1", { groupId: "g1" }));
+  });
+
+  it("moves a library dropped on a group on the page, or on General to take it out of its group", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", groupId: "g1" }), makeProject({ id: "p2", name: "Loose" })]);
+    renderPage("/dashboard?tab=mine");
+    const mine = await category("My libraries");
+    dragTo(cardOf("Loose", mine), groupSection("Product UI")).drop();
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledWith("p2", { groupId: "g1" }));
+    await screen.findByText("Moved “Loose” to Product UI.");
+
+    // General has no libraries now, so the sidebar offers it as a place to drop only while dragging.
+    expect(screen.queryByText("General (no group)")).not.toBeInTheDocument();
+    const core = cardOf("Core", mine);
+    const dataTransfer = { setData: () => {}, effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(core, { dataTransfer });
+    const general = screen.getByText("General (no group)").closest("div")?.parentElement as HTMLElement;
+    fireEvent.dragOver(general, { dataTransfer });
+    expect(general).toHaveClass("ring-primary");
+    fireEvent.drop(general, { dataTransfer });
+    await waitFor(() => expect(api.updateProject).toHaveBeenLastCalledWith("p1", { groupId: null }));
+  });
+
+  it("does nothing when a library is dropped on its own group, and puts it back when the server refuses", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", groupId: "g1" })]);
+    renderPage("/dashboard?tab=mine");
+    const mine = await category("My libraries");
+    dragTo(cardOf("Core", mine), navRow("Product UI")).drop();
+    expect(api.updateProject).not.toHaveBeenCalled();
+
+    api.updateProject.mockRejectedValueOnce(new ApiError("Group not found.", 404));
+    dragTo(cardOf("Core", mine), navRow("Marketing")).drop();
+    expect(await screen.findByText("Group not found.")).toBeInTheDocument();
+    expect(within(groupSection("Product UI")).getByRole("link", { name: "Core" })).toBeInTheDocument();
+  });
+
+  it("reorders your groups dragged in the sidebar and saves the order", async () => {
+    const third = { id: "g3", name: "Icons", projectCount: 0, canManage: true };
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP, third]);
+    api.reorderProjectGroups.mockResolvedValue([EMPTY_GROUP, third, PRODUCT]);
+    renderPage("/dashboard?tab=mine");
+    await category("My libraries");
+    const target = navRow("Icons");
+    const drag = dragTo(navRow("Product UI"), target, { lowerHalf: true });
+    expect(target.className).toContain("after:bg-primary");
+    drag.drop();
+    await waitFor(() => expect(api.reorderProjectGroups).toHaveBeenCalledWith(["g2", "g3", "g1"]));
+    const order = within(nav()).getAllByRole("button", { name: /^(Product UI|Marketing|Icons)/ }).map((button) => button.textContent?.replace(/\d+$/, ""));
+    expect(order).toEqual(["Marketing", "Icons", "Product UI"]);
+  });
+
+  it("reorders groups from the keyboard with Move up and Move down", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
+    api.reorderProjectGroups.mockResolvedValue([EMPTY_GROUP, PRODUCT]);
+    renderPage("/dashboard?tab=mine");
+    await userEvent.click(await screen.findByRole("button", { name: "More options for Product UI" }));
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+    await waitFor(() => expect(api.reorderProjectGroups).toHaveBeenCalledWith(["g2", "g1"]));
+  });
+
+  it("puts the order back when the server refuses it", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
+    api.reorderProjectGroups.mockRejectedValue(new ApiError("You can only arrange your own groups.", 400));
+    renderPage("/dashboard?tab=mine");
+    await category("My libraries");
+    const target = navRow("Product UI");
+    const drag = dragTo(navRow("Marketing"), target);
+    expect(target.className).toContain("before:bg-primary");
+    drag.drop();
+    await waitFor(() => expect(api.reorderProjectGroups).toHaveBeenCalledWith(["g2", "g1"]));
+    expect(await screen.findByText("You can only arrange your own groups.")).toBeInTheDocument();
+    const order = within(nav()).getAllByRole("button", { name: /^(Product UI|Marketing)/ }).map((button) => button.textContent?.replace(/\d+$/, ""));
+    expect(order).toEqual(["Product UI", "Marketing"]);
+  });
+
+  it("only lets you drag your own libraries and groups", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), other({ name: "Brand Icons", groupId: "g9", visibility: "public" })]);
+    renderPage();
+    expect(cardOf("Core", await category("My libraries"))).toHaveAttribute("draggable", "true");
+    expect(cardOf("Brand Icons", await category("Community"))).not.toHaveAttribute("draggable");
+    expect(within(nav()).getByRole("button", { name: /^Brand Essentials/ }).parentElement).not.toHaveAttribute("draggable");
   });
 });
 

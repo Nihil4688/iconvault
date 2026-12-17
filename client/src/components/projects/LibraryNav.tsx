@@ -1,11 +1,12 @@
 // The home screen's sidebar: Home, My libraries, Shared and Community, each with its groups and how many libraries they hold. New group opens a small field in place, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
-import { Folder, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { createProjectGroup } from "../../api/projects";
 import type { ProjectGroup } from "../../api/types";
 import { cn } from "../../lib/cn";
-import type { LibraryCategory, LibraryGroup, LibraryTab } from "../../lib/libraries";
+import { GENERAL, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
 import ActionMenu from "../ui/ActionMenu";
+import { dropClass, type LibraryDrag } from "./useLibraryDrag";
 
 const TABS: { id: LibraryTab; label: string; Icon: LucideIcon }[] = [
   { id: "all", label: "Home", Icon: LayoutGrid },
@@ -22,6 +23,7 @@ const rowClass = (on: boolean, child = false) =>
   );
 const countClass = "font-mono text-[11px] font-normal text-muted-foreground";
 
+
 type LibraryNavProps = {
   tab: LibraryTab;
   // The chosen group; null for the whole category.
@@ -32,6 +34,9 @@ type LibraryNavProps = {
   onGroupCreated: (group: ProjectGroup) => void;
   onRenameGroup: (group: ProjectGroup) => void;
   onDeleteGroup: (group: ProjectGroup) => void;
+  // Drag and drop for your own libraries and groups, and the keyboard way to reorder groups (-1 up, 1 down).
+  drag?: LibraryDrag;
+  onMoveGroup?: (group: ProjectGroup, by: -1 | 1) => void;
 };
 
 function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
@@ -99,7 +104,10 @@ function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
   );
 }
 
-export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onGroupCreated, onRenameGroup, onDeleteGroup }: LibraryNavProps) {
+export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onGroupCreated, onRenameGroup, onDeleteGroup, drag, onMoveGroup }: LibraryNavProps) {
+  const ownIds = groups.mine.flatMap((entry) => (entry.group?.canManage ? [entry.id] : []));
+  // While one of your libraries in a group is dragged, General is a place to drop it even when it has no libraries yet.
+  const showGeneralDrop = drag?.active?.kind === "library" && drag.active.groupId !== null && !groups.mine.some((entry) => entry.id === GENERAL);
   return (
     <>
       <nav aria-label="Libraries" className="custom-scrollbar hidden w-62 shrink-0 space-y-0.5 overflow-y-auto border-r border-border bg-background px-2 py-3 md:block">
@@ -114,8 +122,15 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
               groups[id].map((entry) => {
                 const on = tab === id && groupId === entry.id;
                 const own = id === "mine" && entry.group?.canManage ? entry.group : null;
+                const at = own ? ownIds.indexOf(own.id) : -1;
+                const dropKey = `nav:${entry.id}`;
                 return (
-                  <div key={entry.id} className="group/row relative">
+                  <div
+                    key={entry.id}
+                    {...(id === "mine" && drag ? drag.dropTarget(entry.id, dropKey, own !== null) : {})}
+                    {...(own && drag ? drag.groupHandle(own) : {})}
+                    className={cn("group/row relative", drag?.active?.kind === "group" && drag.active.id === entry.id && "opacity-40", id === "mine" && drag && dropClass(drag.stateOf(dropKey)))}
+                  >
                     <button type="button" aria-current={on ? "page" : undefined} onClick={() => onSelect(id, entry.id)} className={rowClass(on, true)}>
                       <Folder aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate" title={entry.name}>
@@ -130,6 +145,12 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                           label={`More options for ${entry.name}`}
                           actions={[
                             { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => onRenameGroup(own) },
+                            ...(onMoveGroup && ownIds.length > 1
+                              ? [
+                                  { label: "Move up", icon: <ArrowUp aria-hidden="true" className="h-4 w-4" />, disabled: at <= 0, onSelect: () => onMoveGroup(own, -1) },
+                                  { label: "Move down", icon: <ArrowDown aria-hidden="true" className="h-4 w-4" />, disabled: at === ownIds.length - 1, onSelect: () => onMoveGroup(own, 1) },
+                                ]
+                              : []),
                             { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, destructive: true, onSelect: () => onDeleteGroup(own) },
                           ]}
                         />
@@ -138,6 +159,14 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                   </div>
                 );
               })}
+            {id === "mine" && showGeneralDrop && drag && (
+              <div {...drag.dropTarget(GENERAL, "nav:general-drop")} className={cn("relative", dropClass(drag.stateOf("nav:general-drop")))}>
+                <div className={cn(rowClass(false, true), "border border-dashed border-input text-muted-foreground")}>
+                  <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">General (no group)</span>
+                </div>
+              </div>
+            )}
             {id === "mine" && <NewGroup onCreated={onGroupCreated} />}
           </div>
         ))}

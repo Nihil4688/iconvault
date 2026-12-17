@@ -706,6 +706,24 @@ const SORTS: Record<ListIconsOptions["sort"], Record<string, 1 | -1>> = {
   deleted: { deletedAt: -1, _id: -1 },
 };
 
+// Which of these upload names would clash with an active icon (same slug, the rule the upload uses). Each clash is listed once, in the order the names came; `total` counts them all, `matches` holds at most `limit`.
+export async function findExistingIcons(projectId: Id, names: string[], limit = 200) {
+  const wanted = new Map<string, string>();
+  for (const name of names) {
+    const slug = slugify(nameFromFileName(name));
+    if (!wanted.has(slug)) wanted.set(slug, nameFromFileName(name));
+  }
+  const rows = await Icon.find({ projectId, deletedAt: null, slug: { $in: [...wanted.keys()] } })
+    .select({ name: 1, slug: 1, svg: 1, canBeColorized: 1, createdAt: 1, updatedAt: 1 })
+    .lean();
+  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  const clashes = [...wanted].flatMap(([slug, name]) => {
+    const row = bySlug.get(slug);
+    return row ? [{ name, icon: { id: String(row._id), name: row.name, slug: row.slug, svg: row.svg, canBeColorized: row.canBeColorized ?? true, createdAt: row.createdAt, updatedAt: row.updatedAt } }] : [];
+  });
+  return { total: clashes.length, matches: clashes.slice(0, limit) };
+}
+
 export async function listIcons(projectId: Id, options: ListIconsOptions) {
   const filter: QueryFilter<IconDoc> = { projectId, deletedAt: options.trash ? { $ne: null } : null };
 

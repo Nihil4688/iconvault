@@ -20,7 +20,7 @@ import { deleteSpriteBuilds } from "./spriteHistory.js";
 type Id = Types.ObjectId;
 type ProjectLike = Pick<
   HydratedDocument<ProjectDoc>,
-  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "organizationId" | "organizationRole" | "shares" | "allowEditorSharing" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
+  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "organizationId" | "organizationRole" | "shares" | "allowEditorSharing" | "createdVia" | "isArchived" | "uncategorizedName" | "startCodepoint" | "createdAt" | "updatedAt"
 >;
 
 export type SampleIcon = { id: string; name: string; svg: string };
@@ -33,6 +33,8 @@ export type ProjectSummary = {
   prefix: string;
   color: string;
   purpose: "sprite" | "font";
+  // Where the library's Unicode values begin, e.g. "E001".
+  startCodepoint: string;
   visibility: "public" | "organization" | "private";
   // True when the signed-in user was added to the project by name.
   sharedWithMe: boolean;
@@ -93,6 +95,7 @@ function serialize(
     prefix: project.prefix ?? "icon",
     color: project.color ?? "#3b82f6",
     purpose: project.purpose ?? "sprite",
+    startCodepoint: project.startCodepoint ?? "E001",
     visibility: accessInfo.visibility,
     sharedWithMe: accessInfo.shares.some((share) => String(share.userId) === actor.id),
     sharedCount: access.canShare ? accessInfo.shares.length : null,
@@ -202,7 +205,8 @@ export async function listProjectGroups(actor: SignedInActor) {
   const groupFilter = actor.isAdmin
     ? {}
     : { $or: [{ ownerId }, { _id: { $in: visibleGroupIds } }] };
-  const groups = await ProjectGroup.find(groupFilter).sort({ updatedAt: -1, createdAt: -1, _id: -1 }).lean();
+  // Arranged groups in their order; ones never arranged (position null) sort first, newest first.
+  const groups = await ProjectGroup.find(groupFilter).sort({ position: 1, updatedAt: -1, createdAt: -1, _id: -1 }).lean();
   const groupIds = groups.map((group) => group._id);
   const projectFilter: Record<string, unknown> = { ...visible, groupId: { $in: groupIds } };
   const counts = groupIds.length
@@ -218,6 +222,19 @@ export async function listProjectGroups(actor: SignedInActor) {
     projectCount: countById.get(String(group._id)) ?? 0,
     canManage: String(group.ownerId) === actor.id,
   }));
+}
+
+// Saves the order of the user's own groups, first to last. Every id must be one of their groups, each once.
+export async function reorderProjectGroups(actor: SignedInActor, groupIds: string[]) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  if (new Set(groupIds).size !== groupIds.length) throw new BadRequestError("Each group can be listed once.");
+  const ids = groupIds.map((id) => new mongoose.Types.ObjectId(id));
+  const owned = await ProjectGroup.countDocuments({ _id: { $in: ids }, ownerId });
+  if (owned !== ids.length) throw new BadRequestError("You can only arrange your own groups.");
+  if (ids.length > 0) {
+    await ProjectGroup.bulkWrite(ids.map((_id, position) => ({ updateOne: { filter: { _id, ownerId }, update: { $set: { position } }, timestamps: false } })));
+  }
+  return listProjectGroups(actor);
 }
 
 export async function createProjectGroup(actor: SignedInActor, name: string) {
@@ -359,6 +376,7 @@ export async function duplicateProject(source: HydratedDocument<ProjectDoc>, act
     purpose: source.purpose ?? "sprite",
     visibility: "private",
     createdVia,
+    startCodepoint: source.startCodepoint ?? "E001",
     ...(source.uploadCodepointHighWatermark != null ? { uploadCodepointHighWatermark: source.uploadCodepointHighWatermark } : {}),
   });
 

@@ -1,6 +1,7 @@
 // Tests for the dialogs that add icons: upload (files, drag and drop, batching, results, failures), paste, and copying from another project.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { strToU8, zipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
 import * as fontsApi from "../../api/fonts";
@@ -34,6 +35,104 @@ beforeEach(() => {
   vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
   vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 200 });
   vi.mocked(foldersApi.listFolders).mockResolvedValue({ folders: [], uncategorizedCount: 0 });
+  vi.mocked(iconsApi.findExistingIcons).mockResolvedValue({ total: 0, matches: [] });
+});
+
+describe("UploadDialog: names the library already has", () => {
+  const findExisting = () => vi.mocked(iconsApi.findExistingIcons);
+  const clash = (name: string, iconName = name) => ({ name, icon: { id: `id-${iconName}`, name: iconName, slug: iconName.toLowerCase(), svg: "<svg viewBox=\"0 0 24 24\"/>", canBeColorized: true, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } });
+  function setup() {
+    const props = { open: true, projectId: "p1", prefix: "fth", folders, uncategorizedCount: 0, defaultFolderId: null, onClose: vi.fn(), onUploaded: vi.fn(), onCopied: vi.fn(), onPasted: vi.fn() };
+    render(<UploadDialog {...props} />);
+    return props;
+  }
+  const input = () => screen.getByTestId("file-input") as HTMLInputElement;
+  async function chooseStrategy(label: string) {
+    await userEvent.click(screen.getByRole("button", { name: /If an Icon with That Name Exists:/i }));
+    await userEvent.click(within(screen.getByRole("menu", { name: "If an Icon with That Name Exists" })).getByRole("menuitemradio", { name: label }));
+  }
+
+  it("lists the icons that exist and uploads nothing until the user says yes", async () => {
+    findExisting().mockResolvedValue({ total: 2, matches: [clash("home", "Home"), clash("star", "Star")] });
+    uploadIcons.mockResolvedValue(summary({ created: [makeIcon(), makeIcon(), makeIcon()] }));
+    setup();
+    await userEvent.upload(input(), [svgFile("home.svg"), svgFile("star.svg"), svgFile("new.svg")]);
+    await userEvent.click(screen.getByRole("button", { name: "Add 3 files" }));
+
+    const confirm = await screen.findByRole("dialog", { name: "Confirm Duplicate Icons" });
+    expect(findExisting()).toHaveBeenCalledWith("p1", ["home.svg", "star.svg", "new.svg"]);
+    expect(confirm).toHaveTextContent("This library already has 2 icons with the same names.");
+    expect(confirm).toHaveTextContent("You chose Keep Both.");
+    const rows = within(within(confirm).getByRole("list", { name: "Icons that already exist" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining("Home"), expect.stringContaining("Star")]);
+    expect(uploadIcons).not.toHaveBeenCalled();
+
+    await userEvent.click(within(confirm).getByRole("button", { name: "No" }));
+    expect(screen.queryByRole("dialog", { name: "Confirm Duplicate Icons" })).not.toBeInTheDocument();
+    expect(uploadIcons).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Add 3 files" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add 3 files" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, Keep Both" }));
+    expect(await screen.findByText("Added 3 icons.")).toBeInTheDocument();
+    expect(uploadIcons).toHaveBeenCalledTimes(1);
+    expect(uploadIcons.mock.calls[0]?.[2]).toMatchObject({ strategy: "rename" });
+  });
+
+  it("names the chosen action and says how many others are still added when skipping", async () => {
+    findExisting().mockResolvedValue({ total: 1, matches: [clash("home", "Home")] });
+    uploadIcons.mockResolvedValue(summary({ created: [makeIcon()] }));
+    setup();
+    await userEvent.upload(input(), [svgFile("home.svg"), svgFile("a.svg"), svgFile("b.svg")]);
+    await chooseStrategy("Skip");
+    await userEvent.click(screen.getByRole("button", { name: "Add 3 files" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confirm Duplicate Icons" });
+    expect(confirm).toHaveTextContent("This library already has an icon with the same name.");
+    expect(confirm).toHaveTextContent("You chose Skip.");
+    expect(confirm).toHaveTextContent("The other 2 icons are still added.");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Yes, Skip Them" }));
+    await waitFor(() => expect(uploadIcons).toHaveBeenCalledTimes(1));
+    expect(uploadIcons.mock.calls[0]?.[2]).toMatchObject({ strategy: "skip" });
+  });
+
+  it("goes straight on when nothing clashes, and checks the SVGs inside a ZIP", async () => {
+    uploadIcons.mockResolvedValue(summary({ created: [makeIcon()] }));
+    setup();
+    const zip = new File([zipSync({ "UI/arrow.svg": strToU8("<svg/>"), "__MACOSX/UI/._arrow.svg": strToU8("x"), "readme.txt": strToU8("hi") })], "set.zip", { type: "application/zip" });
+    await userEvent.upload(input(), [zip]);
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+    await waitFor(() => expect(uploadIcons).toHaveBeenCalledTimes(1));
+    expect(findExisting()).toHaveBeenCalledWith("p1", ["arrow.svg"]);
+    expect(screen.queryByRole("dialog", { name: "Confirm Duplicate Icons" })).not.toBeInTheDocument();
+  });
+
+  it("asks before pasting over a name that exists, with the chosen action", async () => {
+    findExisting().mockResolvedValue({ total: 1, matches: [clash("Logo")] });
+    pasteIcon.mockResolvedValue({ outcome: "replaced", icon: makeIcon({ name: "Logo" }) } as never);
+    const props = setup();
+    await userEvent.click(screen.getByRole("tab", { name: "Paste SVG Code" }));
+    await userEvent.type(screen.getByLabelText(/^Name/), "Logo");
+    fireEvent.change(screen.getByRole("textbox", { name: /SVG Code/ }), { target: { value: "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h1\"/></svg>" } });
+    await chooseStrategy("Replace It (the Old One Is Kept as a Version)");
+    await userEvent.click(screen.getByRole("button", { name: "Add Icon" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confirm Duplicate Icons" });
+    expect(confirm).toHaveTextContent("You chose Replace It.");
+    expect(pasteIcon).not.toHaveBeenCalled();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Yes, Replace" }));
+    await waitFor(() => expect(pasteIcon).toHaveBeenCalledTimes(1));
+    expect(pasteIcon.mock.calls[0]?.[1]).toMatchObject({ name: "Logo", strategy: "replace" });
+    expect(findExisting()).toHaveBeenCalledWith("p1", ["Logo"]);
+    await waitFor(() => expect(props.onPasted).toHaveBeenCalled());
+  });
+
+  it("says so and uploads nothing when the check fails", async () => {
+    findExisting().mockRejectedValue(new Error("Network down."));
+    setup();
+    await userEvent.upload(input(), [svgFile("home.svg")]);
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not check for icons with the same names. Network down.");
+    expect(uploadIcons).not.toHaveBeenCalled();
+  });
 });
 
 describe("UploadDialog: files", () => {

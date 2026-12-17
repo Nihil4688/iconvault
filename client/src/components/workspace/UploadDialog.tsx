@@ -2,15 +2,15 @@
 import { CheckCircle2, FileUp, X } from "lucide-react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { importFont } from "../../api/fonts";
-import { pasteIcon, uploadIcons } from "../../api/icons";
-import type { DuplicateStrategy, FolderWithCount, FontImportPreview, FontImportResult, PasteResult, UploadSummary } from "../../api/types";
+import { findExistingIcons, pasteIcon, uploadIcons } from "../../api/icons";
+import type { DuplicateStrategy, ExistingIcons, FolderWithCount, FontImportPreview, FontImportResult, PasteResult, UploadSummary } from "../../api/types";
 import { cn } from "../../lib/cn";
 import { formatBytes, pluralize } from "../../lib/format";
 import { metropToFiles } from "../../lib/metrop";
 import { splitPastedSvgs } from "../../lib/pastedSvg";
 import { readFileText } from "../../lib/readFile";
 import { spriteToFiles } from "../../lib/spriteBuild";
-import { BATCH_SIZE, checkFiles, isIconFont, isMetrop, isSvgOrZip, mergeSummaries, parseTags, toBatches } from "../../lib/upload";
+import { BATCH_SIZE, checkFiles, isIconFont, isMetrop, isSvgOrZip, mergeSummaries, parseTags, svgNamesInZip, toBatches } from "../../lib/upload";
 import { Button, IconButton } from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import DialogFooter from "../ui/DialogFooter";
@@ -18,6 +18,7 @@ import { TextAreaField, TextField } from "../ui/Fields";
 import Tabs from "../ui/Tabs";
 import DropdownSelect from "../ui/DropdownSelect";
 import { CopyFromProjectForm } from "./CopyFromProjectDialog";
+import DuplicateIconsDialog from "./DuplicateIconsDialog";
 import FolderDropdownSelect from "./FolderDropdownSelect";
 
 type UploadDialogProps = {
@@ -87,6 +88,8 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
   const [notice, setNotice] = useState<string | null>(null);
   const [summary, setSummary] = useState<UploadSummary | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Names the library already has, waiting for the user to confirm the chosen duplicate action before anything is sent.
+  const [pending, setPending] = useState<{ existing: ExistingIcons; count: number | null; run: () => Promise<void> } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pastedSvgs = useMemo(() => splitPastedSvgs(pasteCode), [pasteCode]);
   function addFiles(chosen: File[]) {
@@ -222,9 +225,58 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
     }
   }
 
+  // The icon names an upload of these files would make, read the way the upload reads them. Fonts are left out (their glyph names are only known on the server), so `complete` is false then.
+  async function namesIn(selected: File[]): Promise<{ names: string[]; complete: boolean }> {
+    const names: string[] = [];
+    let complete = true;
+    for (const file of selected) {
+      if (isIconFont(file)) {
+        complete = false;
+      } else if (isMetrop(file)) {
+        names.push(...metropToFiles(await readFileText(file)).map((item) => item.name));
+      } else if (/\.zip$/i.test(file.name)) {
+        complete = false;
+        names.push(...await svgNamesInZip(file));
+      } else {
+        const text = await readFileText(file);
+        const sprite = /<symbol(?:\s|>)/i.test(text) ? spriteToFiles(text, prefix) : null;
+        names.push(...(sprite?.files ?? [file]).map((item) => item.name));
+      }
+    }
+    return { names, complete };
+  }
+
+  // Asks the server which names are taken. None: go straight on. Some: show them and wait for the user's answer.
+  async function confirmDuplicates(names: string[], count: number | null, run: () => Promise<void>) {
+    if (names.length === 0) return run();
+    setBusy(true);
+    setError(null);
+    let existing: ExistingIcons;
+    try {
+      existing = await findExistingIcons(projectId, names.slice(0, 5000));
+    } catch (err) {
+      setError(err instanceof Error ? `Could not check for icons with the same names. ${err.message}` : "Could not check for icons with the same names.");
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    if (!existing || existing.total === 0) return run();
+    setPending({ existing, count, run });
+  }
+
   async function uploadFiles(event: FormEvent) {
     event.preventDefault();
-    await processFiles(files);
+    if (files.length === 0) return;
+    setBusy(true);
+    let found: { names: string[]; complete: boolean };
+    try {
+      found = await namesIn(files);
+    } catch {
+      found = { names: [], complete: false };
+    }
+    setBusy(false);
+    const selected = files;
+    await confirmDuplicates(found.names, found.complete ? found.names.length : null, () => processFiles(selected));
   }
 
   function validatePaste(): { name?: string; code?: string } {
@@ -249,25 +301,31 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
       setError(null);
       return;
     }
+    setNotice(null);
+    if (pastedSvgs && pastedSvgs.length > 1) {
+      const baseName = pasteName.trim() || "Pasted icon";
+      const pasted = pastedSvgs.map(({ markup, title }, index) => {
+        return new File([markup], pastedFileName(title, `${baseName} ${index + 1}`), { type: "image/svg+xml" });
+      });
+      const invalidFiles = checkFiles(pasted).problems;
+      if (invalidFiles.length > 0) {
+        setPasteErrors({ code: invalidFiles.map(({ file, message }) => `${file}: ${message}`).join(" ") });
+        return;
+      }
+      const names = pasted.map((file) => file.name);
+      await confirmDuplicates(names, names.length, () => processFiles(pasted));
+      return;
+    }
+    const name = pasteName.trim() || "Pasted icon";
+    await confirmDuplicates([name], 1, () => pasteOne(name));
+  }
+
+  async function pasteOne(name: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      if (pastedSvgs && pastedSvgs.length > 1) {
-        const baseName = pasteName.trim() || "Pasted icon";
-        const files = pastedSvgs.map(({ markup, title }, index) => {
-          return new File([markup], pastedFileName(title, `${baseName} ${index + 1}`), { type: "image/svg+xml" });
-        });
-        const invalidFiles = checkFiles(files).problems;
-        if (invalidFiles.length > 0) {
-          setPasteErrors({ code: invalidFiles.map(({ file, message }) => `${file}: ${message}`).join(" ") });
-          return;
-        }
-        await processFiles(files);
-        return;
-      }
-
-      const result = await pasteIcon(projectId, { rawSvg: pasteCode, name: pasteName.trim() || "Pasted icon", folderId: folderId || null, optimize, tags: parseTags(tagText), strategy });
+      const result = await pasteIcon(projectId, { rawSvg: pasteCode, name, folderId: folderId || null, optimize, tags: parseTags(tagText), strategy });
       if (result.outcome === "skipped") {
         setNotice(result.reason);
       } else {
@@ -372,6 +430,19 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
   );
 
   return (
+    <>
+    <DuplicateIconsDialog
+      open={pending !== null}
+      existing={pending?.existing ?? null}
+      strategy={strategy}
+      uploadCount={pending?.count ?? null}
+      onClose={() => setPending(null)}
+      onConfirm={() => {
+        const run = pending?.run;
+        setPending(null);
+        void run?.();
+      }}
+    />
     <Tabs
       fill
       label="How to Add Icons"
@@ -503,5 +574,6 @@ function UploadForm({ projectId, prefix, folders, uncategorizedCount, defaultFol
         />
       </div>
     </Tabs>
+    </>
   );
 }

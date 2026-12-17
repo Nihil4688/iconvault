@@ -84,6 +84,27 @@ beforeEach(() => {
   vi.mocked(fontsApi.listFontBuilds).mockResolvedValue([]);
 });
 
+describe("the Unicode starting point", () => {
+  it("shows the library's starting point read only, points to Settings, and builds from it", async () => {
+    buildFont.mockImplementation(() => new Promise(() => {}));
+    setup({ project: makeDetail({ id: "p1", name: "Feather Icons", prefix: "fth", purpose: "font", iconCount: 2, startCodepoint: "E200" }) });
+    const field = screen.getByRole("textbox", { name: "Unicode Starting Point" });
+    expect(field).toHaveValue("E200");
+    expect(field).toHaveAttribute("readonly");
+    expect(screen.getByText(/Read only\. Change it in this library's Settings/)).toBeInTheDocument();
+    await userEvent.type(field, "1");
+    expect(field).toHaveValue("E200");
+    await waitFor(() => expect(buildFont).toHaveBeenCalledWith("p1", expect.objectContaining({ startCodepoint: "E200" })));
+    expect(buildFont).not.toHaveBeenCalledWith("p1", expect.objectContaining({ reassignCodepoints: true }));
+  });
+
+  it("tells people who cannot manage the library that the owner sets it", () => {
+    buildFont.mockImplementation(() => new Promise(() => {}));
+    setup({ project: makeDetail({ id: "p1", purpose: "font", iconCount: 2, access: READ_ONLY }) });
+    expect(screen.getByText("Read only. The library owner sets it in Settings.")).toBeInTheDocument();
+  });
+});
+
 describe("building", () => {
   it("shows a shimmer placeholder while the initial font build is loading", () => {
     buildFont.mockImplementation(() => new Promise(() => {}));

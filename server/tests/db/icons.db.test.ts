@@ -101,6 +101,29 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     });
   });
 
+  describe("names that already exist", () => {
+    it("lists the upload names the library already has, once each, by the upload's own naming rule", async () => {
+      const p = await newProject("Clashes");
+      const home = await mk(p.id, "Home");
+      await mk(p.id, "Arrow Left");
+      const gone = await mk(p.id, "Gone");
+      assert.equal((await h.call(owner.token, "DELETE", `/api/icons/${gone.id}`)).status, 200);
+      const r = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/existing`, { names: ["home.svg", "icons/HOME.svg", "arrow left.svg", "new.svg", "gone.svg"] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.total, 2);
+      assert.deepEqual(r.body.matches.map((m: any) => [m.name, m.icon.name]), [["home", "Home"], ["arrow left", "Arrow Left"]]);
+      assert.equal(r.body.matches[0].icon.id, home.id);
+      assert.match(r.body.matches[0].icon.svg, /<svg/);
+    });
+
+    it("is only for people who may upload, and checks its input", async () => {
+      assert.equal((await h.call(null, "POST", `/api/projects/${pub.id}/icons/existing`, { names: ["a.svg"] })).status, 401);
+      assert.equal((await h.call(other.token, "POST", `/api/projects/${pub.id}/icons/existing`, { names: ["a.svg"] })).status, 403);
+      assert.equal((await h.call(other.token, "POST", `/api/projects/${priv.id}/icons/existing`, { names: ["a.svg"] })).status, 404);
+      assert.equal((await h.call(owner.token, "POST", `/api/projects/${pub.id}/icons/existing`, { names: [] })).status, 400);
+    });
+  });
+
   describe("paste", () => {
     it("creates an icon, optimized, with size and flags read from the final markup", async () => {
       const p = await newProject("Paste");

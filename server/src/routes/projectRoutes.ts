@@ -4,7 +4,7 @@ import { Router } from "express";
 import multer from "multer";
 import { BadRequestError } from "../lib/errors.js";
 import { actorOf, loadProject, parseObjectId, sendDownload } from "../lib/http.js";
-import { buildFontDownloadSchema, buildFontSchema, createProjectGroupSchema, createProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, updateProjectGroupSchema, updateProjectSchema } from "../lib/validation.js";
+import { buildFontDownloadSchema, buildFontSchema, createProjectGroupSchema, createProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, reorderProjectGroupsSchema, startCodepointSchema, updateProjectGroupSchema, updateProjectSchema } from "../lib/validation.js";
 import { heavyLimit } from "../middleware/rateLimit.js";
 import { requireDb } from "../middleware/requireDb.js";
 import { requireUser } from "../middleware/requireUser.js";
@@ -15,8 +15,9 @@ import { MAX_STORED_SPRITE_BYTES } from "../models/SpriteBuild.js";
 import { buildFont, iconsForFont, zipFontBuild } from "../services/fontService.js";
 import { exportProject, importProject } from "../services/projectArchive.js";
 import { buildProjectSprite } from "../services/spriteService.js";
-import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listProjectGroups, listProjects, updateProject, updateProjectGroup } from "../services/projectService.js";
+import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listProjectGroups, listProjects, reorderProjectGroups, updateProject, updateProjectGroup } from "../services/projectService.js";
 import { recordRequestActivity } from "../services/activityLogService.js";
+import { changeStartCodepoint } from "../services/codepointService.js";
 
 const router = Router();
 const archive = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
@@ -42,6 +43,12 @@ router.get("/groups", async (req, res) => {
 router.post("/groups", async (req, res) => {
   const { name } = createProjectGroupSchema.parse(req.body ?? {});
   res.status(201).json(await createProjectGroup(actorOf(req), name));
+});
+
+// Arrange your own groups (drag and drop on the home screen): the ids first to last.
+router.put("/groups/order", async (req, res) => {
+  const { groupIds } = reorderProjectGroupsSchema.parse(req.body ?? {});
+  res.json({ groups: await reorderProjectGroups(actorOf(req), groupIds) });
 });
 
 router.patch("/groups/:groupId", async (req, res) => {
@@ -113,6 +120,24 @@ router.patch("/:projectId", async (req, res) => {
     });
   }
   res.json(updated);
+});
+
+// Font libraries only: set where the Unicode values begin and renumber every icon from there, in their current order. Owners and admins only, like the other settings.
+router.put("/:projectId/start-codepoint", async (req, res) => {
+  const { startCodepoint } = startCodepointSchema.parse(req.body ?? {});
+  const project = await loadProject(actorOf(req), req.params.projectId, "manage");
+  if ((project.purpose ?? "sprite") !== "font") throw new BadRequestError("Only font libraries have a Unicode starting point.");
+  const before = project.startCodepoint ?? "E001";
+  const result = await changeStartCodepoint(project._id, startCodepoint);
+  await recordRequestActivity(req, project, {
+    actionDone: "update",
+    entityType: "project",
+    entityId: project._id,
+    entityName: project.name,
+    changes: { startCodepoint: { before, after: result.startCodepoint } },
+    details: { changedFields: ["startCodepoint"], renumberedIcons: result.renumbered },
+  });
+  res.json(result);
 });
 
 router.delete("/:projectId", async (req, res) => {
