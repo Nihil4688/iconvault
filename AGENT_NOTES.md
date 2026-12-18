@@ -6,6 +6,14 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-18: Old "public" libraries no longer crash the Share box
+
+- **Branch:** `community-categories`
+- **What changed:** the server sends any access value other than Sync Community as private (`serialize` in `projectService.ts`, `getSharing` in `sharingService.ts`). The Share box (3-dot menu "Share with Sync Community", and Manage Library) crashed on the 19 libraries still marked "public" in the dev database.
+- **Why:** reported by the user with a screenshot. The user chose to leave the 19 records as they are (APP_ISSUES 13).
+- **Tested:** server type check, unit tests 191/191. Not checked in the browser by Claude.
+- **Committed:** yes (2026-12-18, `community-categories`; the same fix is on `share-module`).
+
 ## 2026-12-18: Community categories managed by admins (option 2)
 
 - **Branch:** `community-categories` (from `share-module`), kept apart so it can be dropped cleanly if the manager says no.

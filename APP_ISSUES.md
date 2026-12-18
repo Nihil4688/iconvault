@@ -24,6 +24,7 @@ Issues found in the IconVault app while building features, using the UI or readi
 | 10 | The icon drawer tests never finish | Tests | High | Open | Test run |
 | 11 | 52 server database test results fail | Tests | High | Open | Test run |
 | 12 | `MS_CLIENT_SECRET` holds the wrong value | Setup | Medium | Open | Microsoft's reply |
+| 13 | 19 libraries still have the removed "public" access | Data | Medium | Open | Database check |
 
 ## Details
 
@@ -87,3 +88,8 @@ Issues found in the IconVault app while building features, using the UI or readi
 - **Problem:** Microsoft refuses the secret in `server/.env` (error 7000215). It has the format of a Secret ID, not of the secret's Value. Sign-in does not use it, so nobody noticed, but colleagues' photos need it.
 - **Where:** `server/.env`, and possibly other servers that use the same settings.
 - **Suggested fix:** in the Azure portal, open the app registration, create a new client secret and copy its **Value** into `MS_CLIENT_SECRET`. Also add the Microsoft Graph application permission `User.Read.All` (or the narrower `ProfilePhoto.Read.All`) and grant admin consent.
+
+### 13. 19 libraries still have the removed "public" access
+- **Problem:** Public was removed on 2026-12-17 with no backward compatibility, but 19 libraries in the dev database (`svg-compiler`) still have `visibility: "public"`. The Share box crashed on them ("Element type is invalid ... SharingPanel"); the server now shows them as private (fixed 2026-12-18 on `community-categories`). They do not appear in Community, and saving any change to them fails, because the model only accepts "private" or "organization".
+- **Where:** the `projects` collection; `serialize` in `server/src/services/projectService.ts` and `getSharing` in `server/src/services/sharingService.ts`.
+- **Suggested fix:** the user chose to leave the records for now (the team plans to clean up old libraries). Converting them to "private" would end the save errors. The crash fix is on `share-module` and `community-categories`.

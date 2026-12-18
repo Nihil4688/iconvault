@@ -84,7 +84,8 @@ function serialize(
   // Documents written before sharing existed lack the newer fields, so every one gets its default here.
   const accessInfo = {
     ownerId: project.ownerId,
-    visibility: project.visibility ?? "private",
+    // Anything but Sync Community counts as private, so a value left from older versions (such as "public") never reaches the screen.
+    visibility: project.visibility === "organization" ? ("organization" as const) : ("private" as const),
     isArchived: project.isArchived ?? false,
     organizationId: project.organizationId ?? null,
     organizationRole: project.organizationRole ?? "viewer",
