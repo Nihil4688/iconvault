@@ -14,6 +14,7 @@ export function makeProject(over: Partial<ProjectSummary> = {}): ProjectSummary 
   return {
     id: `p${n}`,
     groupId: null,
+    categoryId: null,
     name: `Project ${n}`,
     description: "",
     prefix: "icon",

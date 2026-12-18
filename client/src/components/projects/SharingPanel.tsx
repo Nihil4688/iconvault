@@ -1,7 +1,8 @@
 // The part of the Share box that decides who can open a library, laid out like the reference design: an email field, the people with access, then general access as one dropdown with a line under it saying what the choice means. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. The owner and admins can also change roles, remove people and set general access: "Only people invited" or Sync Community (everyone in the organization, view only, listed in Community). Public is no longer offered; a library made public before shows it until the owner moves it.
 import { Check, CircleHelp, Eye, Lock, Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { listCommunityGroups, updateProject } from "../../api/projects";
+import { listCategories } from "../../api/categories";
+import { updateProject } from "../../api/projects";
 import { addPeople, changeRole, getSharing, listMembers, removePerson, updateSharing } from "../../api/sharing";
 import type { Person, PersonRef, ProjectSharing, ProjectVisibility, ShareRole } from "../../api/types";
 import { useAuth } from "../../context/AuthContext";
@@ -13,8 +14,7 @@ import DropdownSelect from "../ui/DropdownSelect";
 import { SelectField } from "../ui/Fields";
 import HighlightText from "../ui/HighlightText";
 import PersonAvatar from "../ui/PersonAvatar";
-import CommunityGroupSelect from "./CommunityGroupSelect";
-import { choiceOfGroupId, groupIdOfChoice } from "./communityGroups";
+import CommunityCategorySelect from "./CommunityCategorySelect";
 
 const ROLE_LABELS: Record<ShareRole, string> = { viewer: "Can view", editor: "Can edit" };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -102,12 +102,11 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   const canShare = sharing?.access.canShare === true;
   const members = useResource(canShare ? `members:${search}` : null, () => listMembers(search).then((result) => ({ ...result, forSearch: search })));
 
-  // Sharing with Sync Community from here first asks for the Community group, like the Share with Sync Community box: nothing is saved until a group is picked and Share pressed. Only the owner can pick a group (the server allows no one else to move a library between groups); an admin sharing someone else's library keeps its group.
-  const isOwner = sharing?.owner?.id !== undefined && sharing.owner.id === currentUser?.id;
+  // Sharing with Sync Community from here first asks for the Community category, like the Share with Sync Community box: nothing is saved until one is picked and Share pressed. It starts on the category the library kept from last time, if any.
   const [pendingCommunity, setPendingCommunity] = useState(false);
-  const [groupChoice, setGroupChoice] = useState("");
-  const showsGroup = sharing?.access.canManage === true && isOwner && (pendingCommunity || sharing.visibility === "organization");
-  const community = useResource(showsGroup ? `community-groups:share:${projectId}` : null, listCommunityGroups);
+  const [categoryChoice, setCategoryChoice] = useState("");
+  const showsCategory = sharing?.access.canManage === true && (pendingCommunity || sharing.visibility === "organization");
+  const community = useResource(showsCategory ? `community-categories:share:${projectId}` : null, listCategories);
 
   // A click anywhere outside the email field and its suggestions closes the suggestions; what was typed stays.
   useEffect(() => {
@@ -223,26 +222,28 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
       ? [{ value: "organization" as const, label: SYNC_COMMUNITY, description: "Everyone in the organization can find it in Community and open it. They can only view it and copy icons; to let someone edit, invite them above as an editor." }]
       : []),
   ];
-  // While a Community group is being picked, the dropdown already shows Sync Community.
+  // While a Community category is being picked, the dropdown already shows Sync Community.
   const shownAccess: ProjectVisibility = pendingCommunity ? "organization" : sharing.visibility;
   const current = accessChoices.find((choice) => choice.value === shownAccess) ?? accessChoices[0]!;
   const ShownIcon = ACCESS_ICONS[shownAccess];
-  const communityGroups = community.loading || community.error ? null : (community.data ?? null);
+  const categories = community.loading || community.error ? null : (community.data ?? null);
+  const known = (id: string | null) => (id && categories?.some((category) => category.id === id) ? id : "");
+  const pickedCategory = known(categoryChoice);
 
   async function shareWithCommunity() {
-    if (groupChoice === "") return;
+    if (!pickedCategory) return;
     const done = await run(async () => {
-      await updateProject(projectId, { visibility: "organization", groupId: groupIdOfChoice(groupChoice) });
+      await updateProject(projectId, { visibility: "organization", categoryId: pickedCategory });
       return getSharing(projectId);
     }, "Shared with Sync Community.");
     if (done) setPendingCommunity(false);
   }
 
-  function moveToGroup(choice: string) {
+  function moveToCategory(categoryId: string) {
     void run(async () => {
-      await updateProject(projectId, { groupId: groupIdOfChoice(choice) });
+      await updateProject(projectId, { categoryId });
       return getSharing(projectId);
-    }, "Community group changed.");
+    }, "Community category changed.");
   }
   const adding = picked.length > 0 || text.trim() !== "";
 
@@ -420,8 +421,8 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
               value={shownAccess}
               options={accessChoices.map(({ value, label }) => ({ value, label }))}
               onChange={(next) => {
-                if (next === "organization" && sharing.visibility !== "organization" && isOwner) {
-                  setGroupChoice("");
+                if (next === "organization" && sharing.visibility !== "organization") {
+                  setCategoryChoice(sharing.categoryId ?? "");
                   setPendingCommunity(true);
                   return;
                 }
@@ -453,23 +454,22 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
         <p id={`${inputId}-access-info`} className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           {current.description}
         </p>
-        {showsGroup && (
+        {showsCategory && (
           <div className="mt-3 space-y-2.5">
-            <CommunityGroupSelect
-              value={pendingCommunity ? groupChoice : choiceOfGroupId(sharing.groupId)}
-              onChange={(value) => (pendingCommunity ? setGroupChoice(value) : moveToGroup(value))}
-              groups={communityGroups}
+            <CommunityCategorySelect
+              value={pendingCommunity ? pickedCategory : known(sharing.categoryId)}
+              onChange={(value) => (pendingCommunity ? setCategoryChoice(value) : moveToCategory(value))}
+              categories={categories}
               loading={community.loading}
               loadError={!community.loading && community.error !== null}
               disabled={busy}
-              currentGroupId={pendingCommunity ? null : sharing.groupId}
             />
             {pendingCommunity && (
               <div className="flex justify-end gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setPendingCommunity(false)} disabled={busy}>
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => void shareWithCommunity()} disabled={groupChoice === ""} loading={busy}>
+                <Button variant="primary" size="sm" onClick={() => void shareWithCommunity()} disabled={!pickedCategory} loading={busy}>
                   Share
                 </Button>
               </div>

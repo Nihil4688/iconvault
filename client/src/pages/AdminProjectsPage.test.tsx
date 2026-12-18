@@ -77,10 +77,11 @@ describe("Manage libraries", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/");
   });
 
-  it("shows the Users and Libraries tabs with Libraries current", async () => {
+  it("shows the Users, Libraries and Categories tabs with Libraries current", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Libraries" });
-    const nav = screen.getByRole("navigation", { name: "Administration sections" });
+    const nav = screen.getByRole("navigation", { name: "Administration Sections" });
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Users", "Libraries", "Categories"]);
     expect(within(nav).getByRole("link", { name: "Libraries" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(within(nav).getByRole("link", { name: "Users" }));
     expect(await screen.findByText("Users page")).toBeInTheDocument();
@@ -209,14 +210,15 @@ describe("the Manage menu", () => {
     );
   }
 
-  it("lists Manage Libraries and Manage Users with what each does", async () => {
+  it("lists Manage Libraries, Community Categories and Manage Users with what each does", async () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Manage" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
-    const menu = screen.getByRole("menu", { name: "Admin tools" });
+    const menu = screen.getByRole("menu", { name: "Admin Tools" });
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Manage ProjectsView all libraries, owners, transfer & delete",
+      "Manage LibrariesView all libraries, owners, transfer & delete",
+      "Community CategoriesAdd, rename, arrange and delete the categories for Sync Community",
       "Manage UsersSee who signed in, their libraries, and remove users",
     ]);
   });

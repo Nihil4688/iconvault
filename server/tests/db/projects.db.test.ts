@@ -266,52 +266,16 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal((await h.call(arranger.token, "PATCH", `/api/projects/${library.id}`, { groupId: null })).body.groupId, null);
     });
 
-    it("lets a Sync Community library join a group that is already in Community, even someone else's", async () => {
-      const org = String((await Organization.create({ provider: "microsoft", externalId: "tenant-community", name: "sync.test" }))._id);
-      const curator = await h.makeUser("curator", { organizationId: org });
-      const joiner = await h.makeUser("joiner", { organizationId: org });
-      const groupOf = async (token: string, name: string) => (await h.call(token, "POST", "/api/projects/groups", { name })).body.id as string;
-      const curated = await groupOf(curator.token, "Curated Community Set");
-      const hidden = await groupOf(curator.token, "Curator private set");
-      const made = await h.call(curator.token, "POST", "/api/projects", { name: "Curated community", groupId: curated, visibility: "organization" });
-      assert.equal(made.status, 201, JSON.stringify(made.body));
-      await h.call(curator.token, "POST", "/api/projects", { name: "Curated private", groupId: hidden });
-
-      const listed = await h.call(joiner.token, "GET", "/api/projects/groups/community");
-      assert.equal(listed.status, 200, JSON.stringify(listed.body));
-      const entry = listed.body.groups.find((group: { id: string }) => group.id === curated);
-      assert.ok(entry, "the Community group is listed");
-      assert.equal(entry.name, "Curated Community Set");
-      assert.equal(entry.projectCount, 1);
-      assert.equal(entry.mine, false);
-      assert.equal(entry.ownerName, "curator");
-      assert.ok(!listed.body.groups.some((group: { id: string }) => group.id === hidden), "a group with no Community library is not listed");
-      // Someone outside the organization does not see it.
-      assert.ok(!(await h.call(other.token, "GET", "/api/projects/groups/community")).body.groups.some((group: { id: string }) => group.id === curated));
-
+    it("keeps groups personal: a library can only go in one of its owner's own groups, even in Sync Community", async () => {
+      const curator = await h.makeUser("curator");
+      const joiner = await h.makeUser("joiner");
+      const curated = (await h.call(curator.token, "POST", "/api/projects/groups", { name: "Curated Community Set" })).body.id as string;
+      assert.equal((await h.call(curator.token, "POST", "/api/projects", { name: "Curated community", groupId: curated, visibility: "organization" })).status, 201);
       const library = (await h.call(joiner.token, "POST", "/api/projects", { name: "Joiner set" })).body;
-      // Private libraries cannot join, and neither can a group that is not in Community.
       assert.equal((await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { groupId: curated })).status, 400);
-      assert.equal((await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: hidden })).status, 400);
-
-      const joined = await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: curated });
-      assert.equal(joined.status, 200, JSON.stringify(joined.body));
-      assert.equal(joined.body.groupId, curated);
-      assert.equal(joined.body.visibility, "organization");
-      const after = (await h.call(joiner.token, "GET", "/api/projects/groups/community")).body.groups.find((group: { id: string }) => group.id === curated);
-      assert.equal(after.projectCount, 2);
-      const community = (await h.call(joiner.token, "GET", "/api/projects?scope=public&limit=100")).body.projects.map((p: { name: string }) => p.name);
-      assert.ok(community.includes("Curated community") && community.includes("Joiner set"));
-
-      // Made private again, it leaves the other person's group.
-      const back = await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "private" });
-      assert.equal(back.status, 200, JSON.stringify(back.body));
-      assert.equal(back.body.groupId, null);
-
-      // When the group's owner deletes it, other people's libraries in it go to General too.
-      await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: curated });
-      assert.equal((await h.call(curator.token, "DELETE", `/api/projects/groups/${curated}`)).status, 200);
-      assert.equal((await h.call(joiner.token, "GET", `/api/projects/${library.id}`)).body.groupId, null);
+      assert.equal((await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: curated })).status, 400);
+      // The old list of Community groups is gone: Community categories replace it.
+      assert.notEqual((await h.call(joiner.token, "GET", "/api/projects/groups/community")).status, 200);
     });
 
     it("only lets people arrange their own groups, each once", async () => {

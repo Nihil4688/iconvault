@@ -3,6 +3,7 @@ import { createEvent, fireEvent, render, screen, waitFor, within } from "@testin
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as categoriesApi from "../api/categories";
 import * as foldersApi from "../api/folders";
 import { ApiError } from "../api/http";
 import * as iconsApi from "../api/icons";
@@ -15,11 +16,16 @@ import DashboardPage from "./DashboardPage";
 
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ currentUser: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) }));
 vi.mock("../api/projects");
+vi.mock("../api/categories");
 vi.mock("../api/icons");
 vi.mock("../api/sharing");
 vi.mock("../api/folders");
 
 const api = vi.mocked(projectsApi);
+const categories = vi.mocked(categoriesApi);
+// Two Community categories, in the admins' order.
+const ICONS_SHELF = { id: "c1", name: "Product icons", projectCount: 1, totalCount: 1 };
+const BRAND_SHELF = { id: "c2", name: "Brand & logos", projectCount: 3, totalCount: 4 };
 const searchIcons = vi.mocked(iconsApi.searchIcons);
 
 const PRODUCT = { id: "g1", name: "Product UI", projectCount: 1, canManage: true };
@@ -55,7 +61,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.listAllProjects.mockResolvedValue([]);
   api.listProjectGroups.mockResolvedValue([]);
-  api.listCommunityGroups.mockResolvedValue([]);
+  categories.listCategories.mockResolvedValue([]);
   api.updateProject.mockResolvedValue(makeDetail());
   // The Share box has its own tests; here it stays loading.
   vi.mocked(sharingApi.getSharing).mockReturnValue(new Promise(() => {}));
@@ -230,11 +236,11 @@ describe("the card", () => {
   });
 
   it("shows a My projects group first on the Community page, with your own Community libraries only", async () => {
-    api.listProjectGroups.mockResolvedValue([BRAND]);
+    categories.listCategories.mockResolvedValue([BRAND_SHELF]);
     api.listAllProjects.mockResolvedValue([
-      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", groupId: "g9" }),
+      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", categoryId: "c2" }),
       makeProject({ id: "m3", name: "Private work" }),
-      other({ id: "o1", name: "Logo Kit", visibility: "organization", groupId: "g9" }),
+      other({ id: "o1", name: "Logo Kit", visibility: "organization", categoryId: "c2" }),
     ]);
     renderPage("/dashboard?tab=community");
     const section = await screen.findByRole("region", { name: "Community" });
@@ -246,13 +252,13 @@ describe("the card", () => {
     expect(within(section).queryByRole("button", { name: "Actions for Private work" })).not.toBeInTheDocument();
   });
 
-  it("opens My projects from the sidebar: your Community libraries as cards under the group each one is in", async () => {
-    api.listProjectGroups.mockResolvedValue([BRAND]);
+  it("opens My projects from the sidebar: your Community libraries as cards under the category each one is in", async () => {
+    categories.listCategories.mockResolvedValue([ICONS_SHELF, BRAND_SHELF]);
     api.listAllProjects.mockResolvedValue([
-      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", groupId: "g9" }),
-      makeProject({ id: "m2", name: "Arrows", visibility: "organization", isArchived: true }),
+      makeProject({ id: "m1", name: "Payment marks", visibility: "organization", categoryId: "c2" }),
+      makeProject({ id: "m2", name: "Arrows", visibility: "organization", isArchived: true, categoryId: "c1" }),
       makeProject({ id: "m3", name: "Private work" }),
-      other({ id: "o1", name: "Logo Kit", visibility: "organization", groupId: "g9" }),
+      other({ id: "o1", name: "Logo Kit", visibility: "organization", categoryId: "c2" }),
     ]);
     renderPage();
     const sidebar = await screen.findByRole("navigation", { name: "Libraries" });
@@ -263,10 +269,10 @@ describe("the card", () => {
     expect(where()).toBe("/dashboard?tab=community&group=my-projects");
     expect(row).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { level: 1, name: "My projects" })).toBeInTheDocument();
-    // Cards under the group each one is in; private ones and other people's are left out.
+    // Cards under the category each one is in, in the admins' order; private ones and other people's are left out.
     const groupHeads = screen.getAllByRole("heading", { level: 3 }).map((head) => head.textContent);
-    expect(groupHeads).toEqual(["Brand Essentials1", "General1"]);
-    expect(screen.getAllByRole("button", { name: /^Actions for / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Actions for Payment marks", "Actions for Arrows"]);
+    expect(groupHeads).toEqual(["Product icons1", "Brand & logos1"]);
+    expect(screen.getAllByRole("button", { name: /^Actions for / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Actions for Arrows", "Actions for Payment marks"]);
     expect(screen.queryByRole("button", { name: "Actions for Logo Kit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Actions for Private work" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Actions for Arrows" }));
@@ -300,58 +306,79 @@ describe("the card", () => {
     window.localStorage.removeItem("libraryNav:collapsed");
   });
 
-  it("lets a library shared with Sync Community join a group already in Community, with nothing picked at first", async () => {
+  it("asks for a Community category when sharing with Sync Community, with nothing picked and no General", async () => {
     api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
-    api.listCommunityGroups.mockResolvedValue([
-      { id: "g9", name: "Brand Essentials", ownerName: "Grace Hopper", projectCount: 3, mine: false },
-      { id: "g8", name: "Line Icons", ownerName: "Ada Lovelace", projectCount: 1, mine: true },
-    ]);
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
-    const field = await screen.findByRole("combobox", { name: /^Community group/ });
-    await waitFor(() => expect(field).toBeEnabled());
-    expect(field).toHaveValue("");
-    expect(screen.getByRole("option", { name: "Select the group" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
-    expect(screen.getByRole("option", { name: "General (no group)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Brand Essentials · by Grace Hopper · 3 libraries" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Line Icons · yours · 1 library" })).toBeInTheDocument();
-    expect(screen.getByText(/Where it shows in Community/)).toBeInTheDocument();
-
-    await userEvent.selectOptions(field, "g9");
-    await userEvent.click(screen.getByRole("button", { name: "Share" }));
-    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g9" });
-    expect(await screen.findByText("“Core” is now in Sync Community, in “Brand Essentials”.")).toBeInTheDocument();
-  });
-
-  it("does not ask for a group when making a library private", async () => {
-    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", visibility: "organization" })]);
-    renderPage();
-    // A public library of yours shows under My libraries and Community on Home.
-    await userEvent.click((await screen.findAllByRole("button", { name: "Actions for Core" }))[0]!);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Make Private" }));
-    expect(screen.queryByRole("combobox", { name: /^Community group/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Make Private" }));
-    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "private" });
-    expect(api.listCommunityGroups).not.toHaveBeenCalled();
-    expect(await screen.findByText("“Core” is now private.")).toBeInTheDocument();
-  });
-
-  it("asks before sharing a library with Sync Community, and before deleting it", async () => {
-    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
-    api.deleteProject.mockResolvedValue({ deletedIcons: 0, deletedFolders: 0 });
+    categories.listCategories.mockResolvedValue([ICONS_SHELF, BRAND_SHELF]);
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
     expect(api.updateProject).not.toHaveBeenCalled();
-    const field = await screen.findByRole("combobox", { name: /^Community group/ });
+    const field = await screen.findByRole("combobox", { name: /^Community category/ });
     await waitFor(() => expect(field).toBeEnabled());
-    await userEvent.selectOptions(field, "general");
-    await userEvent.click(screen.getByRole("button", { name: "Share" }));
-    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: null });
-    expect(await screen.findByText("“Core” is now in Sync Community, in General.")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Select a category" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /General/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Product icons · 1 library" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Brand & logos · 3 libraries" })).toBeInTheDocument();
 
+    await userEvent.selectOptions(field, "c2");
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", categoryId: "c2" });
+    expect(await screen.findByText("“Core” is now in Sync Community, in “Brand & logos”.")).toBeInTheDocument();
+  });
+
+  it("starts on the category a library kept from when it was last shared", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", categoryId: "c1" })]);
+    categories.listCategories.mockResolvedValue([ICONS_SHELF, BRAND_SHELF]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
+    const field = await screen.findByRole("combobox", { name: /^Community category/ });
+    await waitFor(() => expect(field).toHaveValue("c1"));
+    expect(screen.getByRole("button", { name: "Share" })).toBeEnabled();
+  });
+
+  it("cannot share with Sync Community while there are no categories", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
+    expect(await screen.findByText(/There are no Community categories yet/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Community category/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
+  });
+
+  it("files Community libraries under their categories, in the admins' order", async () => {
+    categories.listCategories.mockResolvedValue([ICONS_SHELF, BRAND_SHELF]);
+    api.listAllProjects.mockResolvedValue([
+      other({ id: "o1", name: "Logo Kit", visibility: "organization", categoryId: "c2" }),
+      other({ id: "o2", name: "Arrows", visibility: "organization", categoryId: "c1" }),
+      other({ id: "o3", name: "Old one", visibility: "organization" }),
+    ]);
+    renderPage("/dashboard?tab=community");
+    const section = await screen.findByRole("region", { name: "Community" });
+    await waitFor(() => expect(within(section).getAllByRole("heading", { level: 3 }).map((head) => head.textContent)).toEqual(["Product icons1", "Brand & logos1", "No category1"]));
+    expect(within(nav()).getByRole("button", { name: /^Product icons/ })).toBeInTheDocument();
+  });
+
+  it("does not ask for a category when making a library private", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", visibility: "organization", categoryId: "c1" })]);
+    renderPage();
+    // A Sync Community library of yours shows under My libraries and Community on Home.
+    await userEvent.click((await screen.findAllByRole("button", { name: "Actions for Core" }))[0]!);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Make Private" }));
+    expect(screen.queryByRole("combobox", { name: /^Community category/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Make Private" }));
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "private" });
+    expect(await screen.findByText("“Core” is now private.")).toBeInTheDocument();
+  });
+
+  it("asks before deleting a library", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
+    api.deleteProject.mockResolvedValue({ deletedIcons: 0, deletedFolders: 0 });
+    renderPage();
+    await screen.findByRole("button", { name: "Actions for Core" });
     await userEvent.click(screen.getByRole("button", { name: "Actions for Core" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(api.deleteProject).not.toHaveBeenCalled();
@@ -678,11 +705,13 @@ describe("drag and drop", () => {
 
   it("only lets you drag your own libraries and groups", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, BRAND]);
-    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), other({ name: "Brand Icons", groupId: "g9", visibility: "organization" })]);
+    categories.listCategories.mockResolvedValue([BRAND_SHELF]);
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), other({ name: "Brand Icons", groupId: "g9", visibility: "organization", categoryId: "c2" })]);
     renderPage();
     expect(cardOf("Core", await category("My libraries"))).toHaveAttribute("draggable", "true");
     expect(cardOf("Brand Icons", await category("Community"))).not.toHaveAttribute("draggable");
-    expect(within(nav()).getByRole("button", { name: /^Brand Essentials/ }).parentElement).not.toHaveAttribute("draggable");
+    // Community categories are the admins' to arrange.
+    expect((await within(nav()).findByRole("button", { name: /^Brand & logos/ })).parentElement).not.toHaveAttribute("draggable");
   });
 });
 

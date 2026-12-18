@@ -35,6 +35,8 @@ export const createProjectSchema = z
     purpose: z.enum(PURPOSES).default("sprite"),
     visibility: z.enum(VISIBILITIES).default("private"),
     groupId: nullableId.optional(),
+    // The Community category; required when the library is shared with Sync Community.
+    categoryId: nullableId.optional(),
     // true starts the project as a draft.
     isArchived: z.boolean().optional(),
   })
@@ -44,6 +46,14 @@ export const createProjectGroupSchema = z.object({ name: projectGroupName }).str
 export const updateProjectGroupSchema = z.object({ name: projectGroupName }).strict();
 // The user's own groups in the order they want them, first to last.
 export const reorderProjectGroupsSchema = z.object({ groupIds: z.array(objectId).max(500) }).strict();
+
+// Community categories (admins only).
+const categoryName = z.string().trim().min(1, "Enter a name.").max(50, "Use at most 50 characters.");
+export const createCategorySchema = z.object({ name: categoryName }).strict();
+export const updateCategorySchema = z.object({ name: categoryName }).strict();
+export const reorderCategoriesSchema = z.object({ categoryIds: z.array(objectId).max(500) }).strict();
+// Where its libraries go; needed when the category still holds any.
+export const deleteCategorySchema = z.object({ moveTo: objectId.optional() }).strict();
 
 // A font library's Unicode starting point, changed from Settings (this renumbers the icons).
 export const startCodepointSchema = z
@@ -66,6 +76,7 @@ export const updateProjectSchema = z
     visibility: z.enum(GENERAL_ACCESS),
     isArchived: z.boolean(),
     groupId: nullableId,
+    categoryId: nullableId,
     // The sidebar's name for icons in no folder; empty goes back to "Uncategorized".
     uncategorizedName: z.string().trim().max(40),
   })

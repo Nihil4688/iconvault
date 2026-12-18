@@ -183,7 +183,7 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
               </div>
             )}
             {id === "community" && !collapsed.has(id) && myCommunity.length > 0 && (
-              // Your own libraries in Community: opens a table of them, with the group each one is in.
+              // Your own libraries in Community: opens them as cards under the category each one is in.
               <button type="button" aria-current={tab === "community" && groupId === MY_PROJECTS ? "page" : undefined} onClick={() => onSelect("community", MY_PROJECTS)} className={rowClass(tab === "community" && groupId === MY_PROJECTS, true)}>
                 <UserRound aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">My projects</span>

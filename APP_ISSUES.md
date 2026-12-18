@@ -22,7 +22,7 @@ Issues found in the IconVault app while building features, using the UI or readi
 | 8 | Packages with known security vulnerabilities | Packages | Needs review | Open | `npm install` report |
 | 9 | Many client tests fail | Tests | High | Open | Test run |
 | 10 | The icon drawer tests never finish | Tests | High | Open | Test run |
-| 11 | 50 server database test results fail | Tests | High | Open | Test run |
+| 11 | 52 server database test results fail | Tests | High | Open | Test run |
 | 12 | `MS_CLIENT_SECRET` holds the wrong value | Setup | Medium | Open | Microsoft's reply |
 
 ## Details
@@ -77,10 +77,11 @@ Issues found in the IconVault app while building features, using the UI or readi
 - **Where:** `client/src/components/workspace/IconDrawer.test.tsx`. 8 of its 21 tests finish.
 - **Suggested fix:** find the test it stops on and check whether the component can freeze in the app too.
 
-### 11. 50 server database test results fail
+### 11. 52 server database test results fail
 - **Problem:** `npm run test:db` reports 50 failures, the same ones on the original code (commit `cf4f909`) and with the sharing work. They are in export and import, sprites, font building and font history. Many stop with "Invalid project id", which suggests that the test's own project could not be created first.
 - **Where:** `server/tests/db/`.
 - **Suggested fix:** start with the project creation step in those tests and compare it with the current validation rules.
+- **2026-12-18:** now 52, the same 52 on commit `e95e43f` and on the `community-categories` branch (checked by comparing the failing test names). One cause found: the font tests make several libraries with the same name (for example "Fonty"), and the rule against two libraries of one owner sharing a name refuses all but the first, so later steps get no project id.
 
 ### 12. `MS_CLIENT_SECRET` holds the wrong value
 - **Problem:** Microsoft refuses the secret in `server/.env` (error 7000215). It has the format of a Secret ID, not of the secret's Value. Sign-in does not use it, so nobody noticed, but colleagues' photos need it.

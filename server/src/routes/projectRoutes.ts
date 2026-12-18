@@ -15,7 +15,7 @@ import { MAX_STORED_SPRITE_BYTES } from "../models/SpriteBuild.js";
 import { buildFont, iconsForFont, zipFontBuild } from "../services/fontService.js";
 import { exportProject, importProject } from "../services/projectArchive.js";
 import { buildProjectSprite } from "../services/spriteService.js";
-import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listCommunityGroups, listProjectGroups, listProjects, reorderProjectGroups, updateProject, updateProjectGroup } from "../services/projectService.js";
+import { createProject, createProjectGroup, deleteProject, deleteProjectGroup, duplicateProject, getProjectDetail, listProjectGroups, listProjects, reorderProjectGroups, updateProject, updateProjectGroup } from "../services/projectService.js";
 import { recordRequestActivity } from "../services/activityLogService.js";
 import { changeStartCodepoint } from "../services/codepointService.js";
 
@@ -38,11 +38,6 @@ router.get("/", async (req, res) => {
 
 router.get("/groups", async (req, res) => {
   res.json({ groups: await listProjectGroups(actorOf(req)) });
-});
-
-// Groups that hold a public library, for choosing one when a library is made public.
-router.get("/groups/community", async (req, res) => {
-  res.json({ groups: await listCommunityGroups(actorOf(req)) });
 });
 
 router.post("/groups", async (req, res) => {

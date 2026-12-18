@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
+import * as categoriesApi from "../../api/categories";
 import * as projectsApi from "../../api/projects";
 import * as sharingApi from "../../api/sharing";
 import type { ProjectSharing } from "../../api/types";
@@ -12,6 +13,7 @@ import ShareProjectDialog from "./ShareProjectDialog";
 vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ currentUser: { id: "u1", displayName: "Ada", email: "ada@example.com" } }) }));
 vi.mock("../../api/sharing");
 vi.mock("../../api/projects");
+vi.mock("../../api/categories");
 
 const person = (id: string, displayName: string) => ({ id, displayName, email: `${displayName.toLowerCase()}@example.com`, picture: null });
 const ORG = { id: "o1", name: "example.com" };
@@ -22,7 +24,7 @@ function sharing(over: Partial<ProjectSharing> = {}): ProjectSharing {
     visibility: "private",
     isArchived: false,
     organizationRole: "viewer",
-    groupId: null,
+    categoryId: null,
     organization: ORG,
     owner: person("u1", "Ada"),
     people: [{ ...person("u2", "Ben"), role: "viewer", addedBy: "Ada", addedAt: "2026-12-01T00:00:00.000Z" }],
@@ -46,7 +48,7 @@ function renderBox(access = OWN, visibility: "private" | "organization" = "priva
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing());
-  vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([]);
+  vi.mocked(categoriesApi.listCategories).mockResolvedValue([]);
   vi.mocked(sharingApi.listMembers).mockResolvedValue({ organization: ORG, members: [person("u2", "Ben"), { ...person("u3", "Cara"), picture: "https://photos.test/cara.png" }], match: null });
 });
 
@@ -174,30 +176,33 @@ describe("ShareProjectDialog", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Access for Ben/ })).not.toBeInTheDocument());
   });
 
-  it("shares with Sync Community, which is view only, once a Community group is picked", async () => {
-    vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([{ id: "g9", name: "Brand Essentials", ownerName: "Grace", projectCount: 2, mine: false }]);
+  it("shares with Sync Community, which is view only, once a Community category is picked", async () => {
+    vi.mocked(categoriesApi.listCategories).mockResolvedValue([
+      { id: "c1", name: "Product icons", projectCount: 4, totalCount: 4 },
+      { id: "c2", name: "Brand & logos", projectCount: 2, totalCount: 2 },
+    ]);
     vi.mocked(projectsApi.updateProject).mockResolvedValue({} as never);
     renderBox();
     expect(await screen.findByRole("button", { name: "Who can open this library: Only people invited" })).toBeInTheDocument();
     await choose(/^Who can open this library/, "Sync Community");
-    // Nothing is saved yet: the group comes first, with no default.
+    // Nothing is saved yet: the category comes first, with no default.
     expect(sharingApi.updateSharing).not.toHaveBeenCalled();
     expect(projectsApi.updateProject).not.toHaveBeenCalled();
-    const field = await screen.findByRole("combobox", { name: /^Community group/ });
+    const field = await screen.findByRole("combobox", { name: /^Community category/ });
     await waitFor(() => expect(field).toBeEnabled());
     expect(field).toHaveValue("");
-    expect(screen.getByRole("option", { name: "Select the group" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "Select a category" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
-    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", groupId: "g9" }));
-    await userEvent.selectOptions(field, "g9");
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", categoryId: "c2" }));
+    await userEvent.selectOptions(field, "c2");
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
-    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g9" });
+    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", categoryId: "c2" });
     await screen.findByText("Shared with Sync Community.");
     expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
-    // Once shared, the same dropdown shows its group and moves it.
-    expect(screen.getByRole("combobox", { name: /^Community group/ })).toHaveValue("g9");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: /^Community group/ }), "general");
-    expect(projectsApi.updateProject).toHaveBeenLastCalledWith("p1", { groupId: null });
+    // Once shared, the same dropdown shows its category and moves it.
+    expect(screen.getByRole("combobox", { name: /^Community category/ })).toHaveValue("c2");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /^Community category/ }), "c1");
+    expect(projectsApi.updateProject).toHaveBeenLastCalledWith("p1", { categoryId: "c1" });
     await screen.findByRole("button", { name: "Who can open this library: Sync Community" });
     expect(screen.queryByRole("button", { name: /^Access for the organization/ })).not.toBeInTheDocument();
     expect(screen.getByText("Only view")).toBeInTheDocument();
@@ -205,14 +210,13 @@ describe("ShareProjectDialog", () => {
     expect(screen.queryByText(/Allow editors/)).not.toBeInTheDocument();
   });
 
-  it("goes back to Only people invited when picking a Community group is cancelled", async () => {
-    vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([]);
+  it("goes back to Only people invited when picking a Community category is cancelled", async () => {
     renderBox();
     await screen.findByRole("button", { name: "Who can open this library: Only people invited" });
     await choose(/^Who can open this library/, "Sync Community");
-    await screen.findByRole("combobox", { name: /^Community group/ });
+    await screen.findByRole("combobox", { name: /^Community category/ });
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("combobox", { name: /^Community group/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Community category/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Who can open this library: Only people invited" })).toBeInTheDocument();
     expect(projectsApi.updateProject).not.toHaveBeenCalled();
   });

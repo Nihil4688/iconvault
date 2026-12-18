@@ -1,11 +1,12 @@
-// The "Manage" menu in the top bar, for administrators only: Manage Projects (every project, its owner, transfer and delete) and Manage Users (everyone who signed in, their projects, delete). Keyboard: Arrow Down/Up open it, arrows/Home/End move, Escape closes and returns focus to the button.
-import { ChevronDown, FolderKanban, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+// The "Manage" menu in the top bar, for administrators only: Manage Libraries (every library, its owner, transfer and delete), Community Categories (the shelves of Sync Community) and Manage Users (everyone who signed in, their projects, delete). Keyboard: Arrow Down/Up open it, arrows/Home/End move, Escape closes and returns focus to the button.
+import { ChevronDown, FolderKanban, LayoutList, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 
 const ITEMS: { to: string; label: string; hint: string; icon: LucideIcon; tone: string }[] = [
   { to: "/admin/projects", label: "Manage Libraries", hint: "View all libraries, owners, transfer & delete", icon: FolderKanban, tone: "bg-blue-500/10 text-blue-700 dark:text-blue-300" },
+  { to: "/admin/categories", label: "Community Categories", hint: "Add, rename, arrange and delete the categories for Sync Community", icon: LayoutList, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
   { to: "/admin", label: "Manage Users", hint: "See who signed in, their libraries, and remove users", icon: Users, tone: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300" },
 ];
 

@@ -29,8 +29,8 @@ export type ProjectSharing = {
   visibility: ProjectVisibility;
   isArchived: boolean;
   organizationRole: ShareRole;
-  // The group the library is in; null for General.
-  groupId: string | null;
+  // The Community category; kept when the library goes private.
+  categoryId: string | null;
   // The owner's organization; null when the owner has none.
   organization: Organization | null;
   owner: Person | null;
@@ -46,11 +46,14 @@ export type ProjectOwner = { id: string; displayName: string; email?: string };
 export type ProjectGroup = { id: string; name: string; projectCount: number; canManage: boolean };
 
 // A group shown in Community (it holds at least one Sync Community library), with who made it. `projectCount` counts its Sync Community libraries.
-export type CommunityGroup = { id: string; name: string; ownerName: string; projectCount: number; mine: boolean };
+// A Community category: one of the shelves admins set up for Sync Community. projectCount: libraries in Community now; totalCount: every library filed under it, drafts and private ones included.
+export type CommunityCategory = { id: string; name: string; projectCount: number; totalCount: number };
 
 export type ProjectSummary = {
   id: string;
   groupId: string | null;
+  // The Community category; set on every Sync Community library.
+  categoryId: string | null;
   name: string;
   description: string;
   prefix: string;
@@ -99,6 +102,7 @@ export type CreateProjectInput = {
   purpose?: ProjectPurpose;
   visibility?: ProjectVisibility;
   groupId?: string | null;
+  categoryId?: string | null;
   isArchived?: boolean;
 };
 

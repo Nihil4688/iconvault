@@ -9,6 +9,7 @@ import { useAuth } from "./context/AuthContext";
 import { useToast } from "./context/ToastContext";
 import AccountTokensPage from "./pages/AccountTokensPage";
 import AdminProjectsPage from "./pages/AdminProjectsPage";
+import AdminCategoriesPage from "./pages/AdminCategoriesPage";
 import AdminPage from "./pages/AdminPage";
 import DashboardPage from "./pages/DashboardPage";
 import LandingPage from "./pages/LandingPage";
@@ -112,6 +113,7 @@ setLoginOpen(false);
             <Route path="/account/tokens" element={<Navigate to="/account" replace />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/projects" element={<AdminProjectsPage />} />
+            <Route path="/admin/categories" element={<AdminCategoriesPage />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </HeaderSlotContext.Provider>

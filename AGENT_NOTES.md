@@ -6,6 +6,45 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-18: Community categories managed by admins (option 2)
+
+- **Branch:** `community-categories` (from `share-module`), kept apart so it can be dropped cleanly if the manager says no.
+- **What changed:**
+  - **New model** `CommunityCategory` (collection `communityCategories`: name, order). Libraries get `categoryId`.
+  - **Rules** (`projectService.ts`):
+    - Sharing with Sync Community needs a category, wherever it happens (create, Edit, the Share box, MCP). The check is in `setGeneralAccess`.
+    - A Sync Community library cannot be left without one. Going private keeps it, for next time.
+    - Anyone who manages the library may pick it.
+    - Personal groups are personal again: a library goes only in one of its owner's own groups. The Community-group rules and `GET /api/projects/groups/community` are removed.
+  - **API** `/api/community-categories`: everyone lists; admins add, rename, reorder (`PUT /order`) and delete. Deleting one that holds libraries needs `moveTo`, and its libraries move first.
+  - **Admin screen** `/admin/categories` (new "Categories" tab, and "Community Categories" in the Manage menu):
+    - Add a category.
+    - Rename it in place.
+    - Move it up or down.
+    - Delete it. If it holds libraries, the delete box asks where they go.
+  - **Share boxes:**
+    - "Community category" replaces "Community group". It starts on "Select a category", with no General.
+    - It starts on the kept category when a library is shared again.
+    - When there are no categories, it explains and Share stays off.
+  - **Home screen:**
+    - Community and "My projects" are split by category, in the admins' order.
+    - Older Community libraries without one show under "No category".
+  - **MCP:** `create_project` and `update_project` take `categoryId`. Leaving it out lists the categories in the error.
+- **Why:** requested by the user (option 2, faster version: no "Suggest a category"; deleting moves the libraries).
+- **Note:** until an admin adds a category, nobody can share with Sync Community.
+- **Tested:**
+  - Server: unit 191/191.
+  - Server database tests:
+    - 3 new category tests pass.
+    - The other 52 failures are the same ones as on the last commit (APP_ISSUES 11).
+  - Client:
+    - New admin page tests 9/9.
+    - Home screen 43/43.
+    - Share box and library tests pass.
+    - Admin Libraries page: 11 old failures remain (APP_ISSUES 9). I fixed the 2 tests about the tabs and the Manage menu.
+  - Not checked in the browser: the in-app browser was not signed in.
+- **Committed:** yes (2026-12-18, branch `community-categories`).
+
 ## 2026-12-18: Community group dropdown in the Share box; no default group
 
 - **Branch:** `share-module`

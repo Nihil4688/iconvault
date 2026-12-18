@@ -33,6 +33,13 @@ export const projectSchema = new Schema(
       default: null,
       index: true,
     },
+    // The Community category it is filed under (see CommunityCategory). Required to share it with Sync Community; kept when it goes private again, for next time.
+    categoryId: {
+      type: Schema.Types.ObjectId,
+      ref: "CommunityCategory",
+      default: null,
+      index: true,
+    },
     name: {
       type: String,
       required: true,

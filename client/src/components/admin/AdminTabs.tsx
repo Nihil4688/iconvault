@@ -1,4 +1,4 @@
-// The two admin screens as tabs under the page title: Users and Projects.
+// The admin screens as tabs under the page title: Users, Libraries and Community categories.
 import { NavLink } from "react-router-dom";
 import { cn } from "../../lib/cn";
 
@@ -16,6 +16,9 @@ export default function AdminTabs() {
       </NavLink>
       <NavLink to="/admin/projects" className={linkClass}>
         Libraries
+      </NavLink>
+      <NavLink to="/admin/categories" className={linkClass}>
+        Categories
       </NavLink>
     </nav>
   );

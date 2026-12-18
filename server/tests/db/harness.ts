@@ -13,6 +13,7 @@ import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
 import Organization from "../../src/models/Organization.js";
 import Project from "../../src/models/Project.js";
+import CommunityCategory from "../../src/models/CommunityCategory.js";
 import User from "../../src/models/User.js";
 
 export type Reply = { status: number; body: any; headers: Headers; raw: Response };
@@ -57,7 +58,21 @@ export async function startHarness() {
     return { id: String(user._id), email, token };
   }
 
+  // A Sync Community library must be in a Community category. Most tests are about something else, so `call` files such a library under this one unless the test names a category (or passes `categoryId: undefined` through `send` to test the rule itself).
+  const defaultCategory = await CommunityCategory.create({ name: "Harness", nameKey: "harness" });
+
   async function call(token: string | null, method: string, path: string, body?: unknown): Promise<Reply> {
+    const sharing = body !== null && typeof body === "object" && !(body instanceof FormData) && (body as Record<string, unknown>).visibility === "organization" && !("categoryId" in body);
+    if (sharing) {
+      const projectPath = /^\/api\/projects(?:\/([0-9a-f]{24}))?$/.exec(path);
+      if (projectPath && (method === "POST" || method === "PATCH")) {
+        body = { ...(body as Record<string, unknown>), categoryId: String(defaultCategory._id) };
+      } else {
+        // Other routes (the Share box's general access) take no category: file the library straight in the test database.
+        const id = /^\/api\/projects\/([0-9a-f]{24})\//.exec(path)?.[1];
+        if (id) await Project.updateOne({ _id: id, categoryId: null }, { $set: { categoryId: defaultCategory._id } });
+      }
+    }
     return send(token, method, path, body);
   }
 
@@ -86,7 +101,7 @@ export async function startHarness() {
   async function makeCommunity(projectId: string): Promise<void> {
     const project = await Project.findById(projectId).select({ ownerId: 1 }).lean();
     const owner = project ? await User.findById(project.ownerId).select({ organizationId: 1 }).lean() : null;
-    await Project.updateOne({ _id: projectId }, { $set: { visibility: "organization", organizationId: owner?.organizationId ?? null } });
+    await Project.updateOne({ _id: projectId }, { $set: { visibility: "organization", organizationId: owner?.organizationId ?? null, categoryId: defaultCategory._id } });
   }
 
   async function stop() {
@@ -96,7 +111,7 @@ export async function startHarness() {
     await mongoose.disconnect();
   }
 
-  return { baseUrl, makeUser, call, makeCommunity, stop };
+  return { baseUrl, makeUser, call, send, makeCommunity, defaultCategoryId: String(defaultCategory._id), stop };
 }
 
 export const SVG = (inner = '<path d="M2 2h20v20H2z"/>', extra = "") =>
