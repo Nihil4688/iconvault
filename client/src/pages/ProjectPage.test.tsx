@@ -152,7 +152,8 @@ describe("header", () => {
   it("clears new icon badges when switching folders", async () => {
     const added = makeIcon({ id: "new-icon", name: "New icon" });
     window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify([added.id]));
-    vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [added], total: 1, page: 1, limit: 200 });
+    // All Icons shows one section per folder, so the icon (in no folder) belongs only to the whole-library and Uncategorized requests.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === undefined || params.folderId === "root" ? { icons: [added], total: 1, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     renderPage();
 
     const icon = await screen.findByRole("button", { name: "Open New icon" });
@@ -250,6 +251,13 @@ describe("header", () => {
 });
 
 describe("sections", () => {
+  it("keeps the folder panel from scrolling with its fixed footer", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+
+    expect(screen.getByRole("complementary", { name: "Folders" })).toHaveClass("min-h-0", "overflow-hidden");
+  });
+
   it("lets the folder sidebar fill the remaining viewport height", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
@@ -296,6 +304,8 @@ describe("icon selection across tabs", () => {
   beforeEach(() => {
     vi.mocked(iconsApi.listIcons).mockImplementation((_id, params = {}) => {
       if (params.trash) return Promise.resolve({ icons: [], total: 0, page: 1, limit: 1000 });
+      // The icons live in UI; All Icons shows one section per folder, so the other folders are empty here.
+      if (params.folderId !== undefined && params.folderId !== "ui") return Promise.resolve({ icons: [], total: 0, page: 1, limit: 200 });
       return Promise.resolve({ icons: threeIcons(), total: 3, page: 1, limit: 200 });
     });
     vi.mocked(iconsApi.batchOptimizeIcons).mockResolvedValue({ requested: 0, matched: 0, optimized: 0, bytesBefore: 0, bytesAfter: 0, failed: [] });
@@ -378,6 +388,8 @@ describe("icon selection across tabs", () => {
   });
 
   it("keeps a selection when switching between folders", async () => {
+    // The same icons are offered in Arrows too, so the selection can be seen there.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === "ui" || params.folderId === "arrows" || params.folderId === undefined ? { icons: threeIcons(), total: 3, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage("/projects/p1?folder=ui");
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -390,6 +402,8 @@ describe("icon selection across tabs", () => {
   });
 
   it("keeps a folder-origin selection when switching through All icons to another folder", async () => {
+    // The same icons are offered in Arrows too, so the selection can be seen there.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === "ui" || params.folderId === "arrows" || params.folderId === undefined ? { icons: threeIcons(), total: 3, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage("/projects/p1?folder=ui");
     await screen.findByRole("button", { name: "Open Alpha" });

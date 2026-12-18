@@ -5,7 +5,7 @@ import { ConflictError, NotFoundError } from "../lib/errors.js";
 import { codepointSearchTerm } from "../lib/codepoint.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
 import { visibleProjectsFilter } from "../lib/projectVisibility.js";
-import { nameFromFileName, slugify } from "../lib/slug.js";
+import { duplicateDisplayName, nameFromFileName, normalizeLegacyDuplicateName, slugify } from "../lib/slug.js";
 import type { UpdateIconInput } from "../lib/validation.js";
 import Icon, { type IconDoc } from "../models/Icon.js";
 import IconVersion from "../models/IconVersion.js";
@@ -62,6 +62,20 @@ export function serializeIcon(icon: IconLike, withSvg = true) {
 
 export function normalizeTags(tags: readonly string[]): string[] {
   return [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag.length > 0))];
+}
+
+export async function migrateLegacyDuplicateIconNames(): Promise<number> {
+  const icons = await Icon.find({
+    name: /\s\(\d+\)$/,
+  }).select({ _id: 1, name: 1, slug: 1 }).lean();
+  let updated = 0;
+  for (const icon of icons) {
+    const name = normalizeLegacyDuplicateName(icon.name, icon.slug);
+    if (name === icon.name) continue;
+    await Icon.updateOne({ _id: icon._id, name: icon.name }, { $set: { name } });
+    updated += 1;
+  }
+  return updated;
 }
 
 function applyPrepared(icon: IconDocument, prepared: PreparedSvg, keepOriginalSize = false): void {
@@ -155,7 +169,7 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     if (existing) {
       const free = await freeSlug(projectId, baseSlug);
       slug = free.slug;
-      finalName = `${name.slice(0, 100 - ` (${free.n})`.length)} (${free.n})`;
+      finalName = duplicateDisplayName(name, free.n);
     }
 
     try {
@@ -276,8 +290,7 @@ async function tryBulkImportUpload(
           suffix = `-${n}`;
           slug = `${base.slice(0, 100 - suffix.length)}${suffix}`;
         }
-        const nameSuffix = ` (${n})`;
-        const name = `${entry.name.slice(0, 100 - nameSuffix.length)}${nameSuffix}`;
+        const name = duplicateDisplayName(entry.name, n);
         insertEntries.push({ entry, name, slug });
       }
     }
@@ -561,7 +574,7 @@ export async function restoreFromTrash(icon: IconDocument): Promise<{ icon: Icon
   if (slugTaken) {
     const free = await freeSlug(icon.projectId, icon.slug);
     icon.slug = free.slug;
-    icon.name = `${icon.name.slice(0, 100 - ` (${free.n})`.length)} (${free.n})`;
+    icon.name = duplicateDisplayName(icon.name, free.n);
     adjusted.push(`id changed to "${free.slug}" because the old one is in use`);
   }
   if (icon.codepoint) {

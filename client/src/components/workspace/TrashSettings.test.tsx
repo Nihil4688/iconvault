@@ -34,8 +34,8 @@ function setup(node: React.ReactNode, over: Partial<WorkspaceContextValue> = {})
     { path: "/", element: <p>Dashboard</p> },
     { path: "/projects/p1/x", element: <WorkspaceContext.Provider value={value}>{node}</WorkspaceContext.Provider> },
   ], { initialEntries: ["/projects/p1/x"] });
-  render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
-  return { ...fns, selection };
+  const rendered = render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
+  return { ...fns, selection, unmount: rendered.unmount };
 }
 
 beforeEach(() => {

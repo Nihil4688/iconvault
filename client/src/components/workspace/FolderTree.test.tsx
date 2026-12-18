@@ -36,40 +36,64 @@ const dragData = (ids: string[]) => ({ types: [DRAG_TYPE], getData: () => JSON.s
 beforeEach(() => vi.clearAllMocks());
 
 describe("structure", () => {
-  it("lists All icons, Uncategorized and the folders with counts that include subfolders", () => {
+  it("lists All Icons, Uncategorized and the categories with counts that include subcategories", () => {
     setup();
     expect(screen.getByRole("navigation", { name: "Folders" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Folders" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Folder" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /All icons/ })).toHaveTextContent("10");
+    expect(screen.getByRole("button", { name: "New Category" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /All Icons/ })).toHaveTextContent("10");
     expect(screen.getByRole("button", { name: /Uncategorized/ })).toHaveTextContent("4");
     expect(screen.getByRole("button", { name: /^UI/ })).toHaveTextContent("5");
     expect(screen.getByRole("button", { name: /^Arrows/ })).toHaveTextContent("3");
     expect(screen.getByRole("button", { name: /^Brand/ })).toHaveTextContent("1");
   });
 
-  it("shows a centered empty state with a create-folder button instead of All Icons and Uncategorized", async () => {
+  it("aligns All Icons with the category tree and keeps New Category outside the scrolling list", () => {
+    setup();
+    const navigation = screen.getByRole("navigation", { name: "Folders" });
+    const scrollingList = within(navigation).getAllByRole("list")[0];
+    const allIconsRow = screen.getByRole("button", { name: /All Icons/ }).closest("div.group");
+    const createCategory = screen.getByRole("button", { name: "New Category" });
+    const categoryRows = ["All Icons", "Uncategorized", "UI", "Arrows", "Brand"].map((name) =>
+      screen.getByRole("button", { name: new RegExp(`^${name}`) }),
+    );
+    const countClassNames = categoryRows.slice(0, 3).map((row) => row.lastElementChild?.className);
+    const nestedCategoryList = screen.getByRole("button", { name: /^UI/ }).closest("li")?.querySelector("ul");
+
+    expect(scrollingList).toHaveClass("overflow-y-auto");
+    expect(allIconsRow?.firstElementChild).toHaveClass("h-6", "w-6");
+    expect(allIconsRow).toHaveStyle({ paddingLeft: "4px" });
+    expect(categoryRows.every((row) => row.classList.contains("min-h-9"))).toBe(true);
+    expect(countClassNames[0]).toBe(countClassNames[1]);
+    expect(countClassNames[0]).toBe(countClassNames[2]);
+    expect(allIconsRow).not.toHaveClass("mb-1");
+    expect(nestedCategoryList).toHaveClass("flex", "flex-col", "gap-1");
+    expect(createCategory.closest("ul")).toBeNull();
+    expect(createCategory.parentElement).toHaveClass("shrink-0");
+    expect(createCategory).toHaveClass("w-full", "border-primary", "text-primary");
+  });
+
+  it("keeps the fixed create-category button beside the empty state", async () => {
     setup({ folders: [], totalCount: 0, uncategorizedCount: 0 });
     expect(screen.queryByRole("button", { name: /All Icons/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Uncategorized/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Folders" })).not.toBeInTheDocument();
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("No folders yet");
-    expect(status).toHaveTextContent("Create a folder to organize your icons.");
+    expect(status).toHaveTextContent("No categories yet");
+    expect(status).toHaveTextContent("Create a category to organize your icons.");
     expect(status.closest("li")).toHaveClass("flex-1", "items-center", "justify-center");
-    expect(screen.getAllByRole("button", { name: "New Folder" })).toHaveLength(1);
-    const createFolder = screen.getByRole("button", { name: "New Folder" });
-    expect(createFolder).toHaveClass("border-primary", "text-primary");
-    await userEvent.click(createFolder);
-    expect(screen.getByRole("dialog", { name: "New Folder" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New Category" })).toHaveLength(1);
+    const createCategory = screen.getByRole("button", { name: "New Category" });
+    expect(createCategory.closest("ul")).not.toBeInTheDocument();
+    await userEvent.click(createCategory);
+    expect(screen.getByRole("dialog", { name: "New Category" })).toBeInTheDocument();
   });
 
   it("does not show the empty state when icons exist without folders", () => {
     setup({ folders: [], totalCount: 2, uncategorizedCount: 2 });
-    expect(screen.queryByText("No folders yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No categories yet")).not.toBeInTheDocument();
   });
 
-  it("shows All Icons for foldered icons but only shows Uncategorized when it has icons", () => {
+  it("shows All Icons for categorized icons but only shows Uncategorized when it has icons", () => {
     setup({ folders: [makeFolder({ id: "new", name: "new", iconCount: 1 })], totalCount: 1, uncategorizedCount: 0 });
     expect(screen.getByRole("button", { name: /All Icons/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^new/ })).toBeInTheDocument();
@@ -90,18 +114,18 @@ describe("structure", () => {
   it("marks the selected entry", () => {
     setup({ selected: "arrows" });
     expect(screen.getByRole("button", { name: /^Arrows/ })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("button", { name: /All icons/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: /All Icons/ })).not.toHaveAttribute("aria-current");
   });
 
   it("reports what was chosen", async () => {
     const { onSelect } = setup();
     await userEvent.click(screen.getByRole("button", { name: /^Arrows/ }));
     await userEvent.click(screen.getByRole("button", { name: /Uncategorized/ }));
-    await userEvent.click(screen.getByRole("button", { name: /All icons/ }));
+    await userEvent.click(screen.getByRole("button", { name: /All Icons/ }));
     expect(vi.mocked(onSelect).mock.calls.map((call) => call[0])).toEqual(["arrows", "root", "all"]);
   });
 
-  it("collapses and expands a folder that has subfolders", async () => {
+  it("collapses and expands a category that has subcategories", async () => {
     setup();
     const toggle = screen.getByRole("button", { name: "Collapse UI" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -115,46 +139,52 @@ describe("structure", () => {
 });
 
 describe("folder actions", () => {
-  it("creates a root folder", async () => {
+  it("creates a root category", async () => {
     const { onCreate } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "New folder" }));
-    const dialog = screen.getByRole("dialog", { name: "New folder" });
-    await userEvent.type(within(dialog).getByLabelText("Folder name"), "  Logos ");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create folder" }));
+    await userEvent.click(screen.getByRole("button", { name: "New Category" }));
+    const dialog = screen.getByRole("dialog", { name: "New Category" });
+    await userEvent.type(within(dialog).getByLabelText(/Category name/i), "  Logos ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create Category" }));
     expect(onCreate).toHaveBeenCalledWith(null, "Logos");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("creates a subfolder under the chosen folder", async () => {
-    const { onCreate } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for folder Brand" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "New subfolder" }));
-    const dialog = screen.getByRole("dialog", { name: "New subfolder in “Brand”" });
-    await userEvent.type(within(dialog).getByLabelText("Folder name"), "Dark");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create folder" }));
-    expect(onCreate).toHaveBeenCalledWith("brand", "Dark");
+  it("creates a subcategory under a category and hides creation at the maximum depth", async () => {
+    const top = makeFolder({ id: "top", name: "Top" });
+    const middle = makeFolder({ id: "middle", name: "Middle", parentId: "top" });
+    const bottom = makeFolder({ id: "bottom", name: "Bottom", parentId: "middle" });
+    const { onCreate } = setup({ folders: [top, middle, bottom], totalCount: 1 });
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder Middle" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create New Subcategory" }));
+    const dialog = screen.getByRole("dialog", { name: "New Subcategory in “Middle”" });
+    await userEvent.type(within(dialog).getByLabelText(/Subcategory name/i), "Dark");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create Subcategory" }));
+    expect(onCreate).toHaveBeenCalledWith("middle", "Dark");
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder Bottom" }));
+    expect(screen.queryByRole("menuitem", { name: "Create New Subcategory" })).not.toBeInTheDocument();
   });
 
   it("refuses an empty name and shows an error from the server inside the dialog", async () => {
     const { onCreate } = setup({ onCreate: vi.fn().mockRejectedValue(new Error('A folder named "Logos" already exists here.')) });
-    await userEvent.click(screen.getByRole("button", { name: "New folder" }));
+    await userEvent.click(screen.getByRole("button", { name: "New Category" }));
     const dialog = screen.getByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create folder" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create Category" }));
     expect(within(dialog).getByText("Enter a name.")).toBeInTheDocument();
     expect(onCreate).not.toHaveBeenCalled();
 
-    await userEvent.type(within(dialog).getByLabelText("Folder name"), "Logos");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create folder" }));
+    await userEvent.type(within(dialog).getByLabelText(/Category name/i), "Logos");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create Category" }));
     expect(await within(dialog).findByText('A folder named "Logos" already exists here.')).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("renames, with the current name filled in", async () => {
     const { onRename } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for folder Arrows" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder Arrows" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const dialog = screen.getByRole("dialog", { name: "Rename folder" });
-    const input = within(dialog).getByLabelText("Folder name");
+    const dialog = screen.getByRole("dialog", { name: "Rename Folder" });
+    const input = within(dialog).getByLabelText(/Folder Name/i);
     expect(input).toHaveValue("Arrows");
     await userEvent.clear(input);
     await userEvent.type(input, "Directions");
@@ -162,37 +192,37 @@ describe("folder actions", () => {
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ id: "arrows" }), "Directions");
   });
 
-  it("moves a folder, offering neither itself nor its subfolders as the destination", async () => {
+  it("moves a category, offering neither itself nor its subcategories as the destination", async () => {
     const { onMove } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for folder UI" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder UI" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move Folder" }));
     const dialog = screen.getByRole("dialog", { name: "Move “UI”" });
-    const select = within(dialog).getByLabelText("Move into");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Library root", "Brand"]);
+    const select = within(dialog).getByLabelText("Move Into");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Library Root", "Brand"]);
     await userEvent.selectOptions(select, "brand");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move folder" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move Folder" }));
     expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "ui" }), "brand");
   });
 
-  it("moves a subfolder to the library root", async () => {
+  it("moves a subcategory to the library root", async () => {
     const { onMove } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for folder Arrows" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder Arrows" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move Folder" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByLabelText("Move into")).toHaveValue("ui");
-    await userEvent.selectOptions(within(dialog).getByLabelText("Move into"), "");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move folder" }));
+    expect(within(dialog).getByLabelText("Move Into")).toHaveValue("ui");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Move Into"), "");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move Folder" }));
     expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "arrows" }), null);
   });
 
   it("asks before deleting and explains what happens to the icons", async () => {
     const { onDelete } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for folder UI" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Folder UI" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete folder “UI”?" });
-    expect(dialog).toHaveTextContent("move to Uncategorized");
+    const dialog = screen.getByRole("dialog", { name: "Delete Folder “UI”?" });
+    expect(dialog).toHaveTextContent("subcategories will be moved to Trash");
     expect(onDelete).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete Folder" }));
     expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: "ui" }));
   });
 });
@@ -200,8 +230,8 @@ describe("folder actions", () => {
 describe("read-only", () => {
   it("shows no way to change folders", () => {
     setup({ canEdit: false });
-    expect(screen.queryByRole("button", { name: "New folder" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Actions for folder/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New Category" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Actions for Folder/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^UI/ })).toBeInTheDocument();
   });
 
@@ -235,12 +265,12 @@ describe("dropping icons", () => {
     expect(row.className).not.toContain("ring-primary");
   });
 
-  it("ignores drags that are not icons, and has no drop target on All icons", () => {
+  it("ignores drags that are not icons, and has no drop target on All Icons", () => {
     const { onDropIcons } = setup();
     const foreign = { types: ["text/plain"], getData: () => "hello", dropEffect: "" };
     fireEvent.dragOver(rowOf("Brand"), { dataTransfer: foreign });
     fireEvent.drop(rowOf("Brand"), { dataTransfer: foreign });
-    fireEvent.drop(rowOf("All icons"), { dataTransfer: dragData(["a"]) });
+    fireEvent.drop(rowOf("All Icons"), { dataTransfer: dragData(["a"]) });
     expect(onDropIcons).not.toHaveBeenCalled();
   });
 
@@ -287,9 +317,9 @@ describe("the Uncategorized menu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Actions for Uncategorized" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Move All to Trash"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Move All to Trash" }));
-    const dialog = screen.getByRole("dialog", { name: /Move all 4 icons in “Uncategorized” to the trash\?/ });
+    const dialog = screen.getByRole("dialog", { name: /Move All 4 Icons in “Uncategorized” to the Trash\?/ });
     expect(onTrashUncategorized).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move to trash" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move to Trash" }));
     expect(onTrashUncategorized).toHaveBeenCalledTimes(1);
   });
 

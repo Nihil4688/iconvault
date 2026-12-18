@@ -10,6 +10,7 @@ type FolderDocument = HydratedDocument<FolderDoc>;
 
 // Case-insensitive comparison for folder names.
 const NAME_COLLATION = { locale: "en", strength: 2 } as const;
+const MAX_FOLDER_DEPTH = 3;
 
 export async function assertFolderInProject(projectId: Id, folderId: Id | null | undefined): Promise<void> {
   if (!folderId) return;
@@ -27,6 +28,90 @@ async function assertNameFree(projectId: Id, parentId: Id | null, name: string, 
 
 async function nextOrderIndex(projectId: Id, parentId: Id | null, ignoreId?: Id): Promise<number> {
   return Folder.countDocuments({ projectId, parentId, ...(ignoreId ? { _id: { $ne: ignoreId } } : {}) });
+}
+
+async function loadFolderHierarchy(projectId: Id) {
+  const folders = await Folder.find({ projectId }).select({ _id: 1, parentId: 1 }).lean();
+  const parents = new Map<string, string | null>();
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    const id = String(folder._id);
+    const parentId = folder.parentId ? String(folder.parentId) : null;
+    parents.set(id, parentId);
+    if (parentId) {
+      const siblings = children.get(parentId) ?? [];
+      siblings.push(id);
+      children.set(parentId, siblings);
+    }
+  }
+  return { parents, children };
+}
+
+function folderDepth(folderId: string | null, parents: Map<string, string | null>): number {
+  let depth = 0;
+  let currentId = folderId;
+  const seen = new Set<string>();
+  while (currentId) {
+    if (seen.has(currentId)) throw new BadRequestError("The folder hierarchy is invalid.");
+    seen.add(currentId);
+    const parentId = parents.get(currentId);
+    if (parentId === undefined) throw new BadRequestError("That folder does not exist in this project.");
+    depth += 1;
+    currentId = parentId;
+  }
+  return depth;
+}
+
+function subtreeDepth(folderId: string, parents: Map<string, string | null>, children: Map<string, string[]>): number {
+  if (!parents.has(folderId)) throw new BadRequestError("That folder does not exist in this project.");
+  let deepest = 1;
+  const queue: { id: string; depth: number }[] = [{ id: folderId, depth: 1 }];
+  const seen = new Set([folderId]);
+  for (const current of queue) {
+    for (const childId of children.get(current.id) ?? []) {
+      if (seen.has(childId)) throw new BadRequestError("The folder hierarchy is invalid.");
+      seen.add(childId);
+      const depth = current.depth + 1;
+      deepest = Math.max(deepest, depth);
+      queue.push({ id: childId, depth });
+    }
+  }
+  return deepest;
+}
+
+async function assertDepthWithinLimit(projectId: Id, parentId: Id | null, movingFolderId?: Id): Promise<void> {
+  const { parents, children } = await loadFolderHierarchy(projectId);
+  const parentDepth = folderDepth(parentId ? String(parentId) : null, parents);
+  const movedDepth = movingFolderId
+    ? subtreeDepth(String(movingFolderId), parents, children)
+    : 1;
+  if (parentDepth + movedDepth > MAX_FOLDER_DEPTH) {
+    throw new BadRequestError(`Categories can only be nested up to ${MAX_FOLDER_DEPTH} levels.`);
+  }
+}
+
+export async function assertFolderHierarchyWithinLimit(projectId: Id): Promise<void> {
+  const { parents } = await loadFolderHierarchy(projectId);
+  for (const folderId of parents.keys()) {
+    let currentId: string | null = folderId;
+    let depth = 0;
+    let dangling = false;
+    const seen = new Set<string>();
+    while (currentId) {
+      if (seen.has(currentId)) throw new BadRequestError("The folder hierarchy is invalid.");
+      seen.add(currentId);
+      const parentId = parents.get(currentId);
+      if (parentId === undefined) {
+        dangling = true;
+        break;
+      }
+      depth += 1;
+      currentId = parentId;
+    }
+    if (!dangling && depth > MAX_FOLDER_DEPTH) {
+      throw new BadRequestError(`Categories can only be nested up to ${MAX_FOLDER_DEPTH} levels.`);
+    }
+  }
 }
 
 // All folders of a project, with the number of active icons directly inside each, plus the count of uncategorized icons.
@@ -54,6 +139,7 @@ export async function listFolders(projectId: Id) {
 
 export async function createFolder(projectId: Id, input: { name: string; parentId: Id | null }): Promise<FolderDocument> {
   await assertFolderInProject(projectId, input.parentId);
+  await assertDepthWithinLimit(projectId, input.parentId);
   await assertNameFree(projectId, input.parentId, input.name);
   await assertFolderRoom(projectId);
   return Folder.create({
@@ -103,6 +189,7 @@ export async function moveFolder(
       throw new BadRequestError("A folder cannot be moved into itself or one of its subfolders.");
     }
   }
+  await assertDepthWithinLimit(folder.projectId, parentId, folder._id);
   await assertNameFree(folder.projectId, parentId, folder.name, folder._id);
   folder.parentId = parentId;
   folder.orderIndex = orderIndex ?? (await nextOrderIndex(folder.projectId, parentId, folder._id));
@@ -129,10 +216,17 @@ export async function ensureFolderPath(
   segments: string[],
   state: { created: number; cache: Map<string, Id> },
 ): Promise<Id | null> {
+  const names = segments.map((raw) => raw.trim().slice(0, 100).trim()).filter((name) => name && name !== "." && name !== "..");
+  if (names.length > 0) {
+    await assertFolderInProject(projectId, baseParentId);
+    const { parents } = await loadFolderHierarchy(projectId);
+    const baseDepth = folderDepth(baseParentId ? String(baseParentId) : null, parents);
+    if (baseDepth + names.length > MAX_FOLDER_DEPTH) {
+      throw new BadRequestError(`Categories can only be nested up to ${MAX_FOLDER_DEPTH} levels.`);
+    }
+  }
   let parentId = baseParentId;
-  for (const raw of segments) {
-    const name = raw.trim().slice(0, 100).trim();
-    if (!name || name === "." || name === "..") continue;
+  for (const name of names) {
     const key = `${parentId ? String(parentId) : ""}/${name.toLowerCase()}`;
     const cached = state.cache.get(key);
     if (cached) {

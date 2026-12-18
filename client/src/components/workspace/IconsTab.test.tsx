@@ -399,15 +399,16 @@ describe("showing icons", () => {
     expect(screen.getByTitle("Sort: Unicode (ascending)")).toBeInTheDocument();
   });
 
-  it("shows all folder contents together without an upload action in All Icons", async () => {
-    listIcons.mockResolvedValue(reply([
-      makeIcon({ id: "uncategorized-icon", name: "Uncategorized icon", folderId: null }),
-      makeIcon({ id: "ui-icon", name: "UI icon", folderId: "ui" }),
-      makeIcon({ id: "assets-icon", name: "Assets icon", folderId: "assets" }),
-    ]));
+  it("shows all folder contents together with an upload action in All Icons", async () => {
+    const byFolder: Record<string, ReturnType<typeof makeIcon>[]> = {
+      root: [makeIcon({ id: "uncategorized-icon", name: "Uncategorized icon", folderId: null })],
+      ui: [makeIcon({ id: "ui-icon", name: "UI icon", folderId: "ui" })],
+      assets: [makeIcon({ id: "assets-icon", name: "Assets icon", folderId: "assets" })],
+    };
+    listIcons.mockImplementation(async (_projectId, params = {}) => (params.folderId ? reply(byFolder[params.folderId] ?? []) : reply(Object.values(byFolder).flat())));
     setup({
       folderList: {
-        folders: [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "assets", name: "Assets" })],
+        folders: [makeFolder({ id: "ui", name: "UI", iconCount: 1 }), makeFolder({ id: "assets", name: "Assets", orderIndex: 1, iconCount: 1 })],
         uncategorizedCount: 1,
       },
     });
@@ -415,8 +416,56 @@ describe("showing icons", () => {
     for (const name of ["Uncategorized icon", "UI icon", "Assets icon"]) {
       expect(await screen.findByRole("button", { name: `Open ${name}` })).toBeInTheDocument();
     }
-    expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200 });
-    expect(screen.queryByRole("button", { name: "Upload Icons" })).not.toBeInTheDocument();
+    expect(listIcons).toHaveBeenCalledWith("p1", { sort: "unicode", limit: 200, svg: false });
+    for (const folderId of ["root", "ui", "assets"]) {
+      expect(listIcons).toHaveBeenCalledWith("p1", { folderId, includeSubfolders: false, sort: "unicode", limit: 200 });
+    }
+    expect(screen.getByRole("button", { name: "Upload Icons" })).toBeInTheDocument();
+  });
+
+  it("groups All Icons by folder, with a heading, collapsible sections and Select group", async () => {
+    const ui = [makeIcon({ id: "u1", name: "Trash", folderId: "ui", codepoint: "E2C8" }), makeIcon({ id: "u2", name: "Angular", folderId: "ui", codepoint: "E2C5" })];
+    const loose = [makeIcon({ id: "g1", name: "Loose", folderId: null })];
+    listIcons.mockImplementation(async (_projectId, params = {}) => (params.folderId === "ui" ? reply(ui) : params.folderId === "root" ? reply(loose) : reply([...loose, ...ui])));
+    setup({
+      project: makeDetail({ id: "p1", prefix: "feather", iconCount: 3, purpose: "font", uncategorizedName: "General" }),
+      folderList: { folders: [makeFolder({ id: "ui", name: "Fluent 2", iconCount: 2 }), makeFolder({ id: "empty", name: "Empty" })], uncategorizedCount: 1 },
+    });
+
+    expect(await screen.findByRole("heading", { level: 2, name: "All Icons" })).toBeInTheDocument();
+    expect(await screen.findByText("Showing icons from every folder · 3 icons")).toBeInTheDocument();
+    const fluent = screen.getByRole("region", { name: "Fluent 2" });
+    const general = screen.getByRole("region", { name: "General" });
+    // Uncategorized (here renamed General) comes first; a folder with no icons gets no section.
+    expect(general.compareDocumentPosition(fluent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Empty" })).not.toBeInTheDocument();
+    expect(await within(fluent).findByRole("button", { name: "Open Trash" })).toBeInTheDocument();
+    expect(within(fluent).getByText("U+E2C8")).toBeInTheDocument();
+
+    await userEvent.click(within(fluent).getByRole("checkbox", { name: "Select all icons in Fluent 2" }));
+    expect(screen.getByText("2 icons selected")).toBeInTheDocument();
+    expect(within(fluent).getByRole("checkbox", { name: "Select Trash" })).toBeChecked();
+    expect(within(general).getByRole("checkbox", { name: "Select Loose" })).not.toBeChecked();
+    await userEvent.click(within(fluent).getByRole("checkbox", { name: "Select all icons in Fluent 2" }));
+    expect(screen.queryByText("2 icons selected")).not.toBeInTheDocument();
+
+    await userEvent.click(within(general).getByRole("button", { name: "Collapse General" }));
+    expect(within(general).queryByRole("button", { name: "Open Loose" })).not.toBeInTheDocument();
+    expect(within(general).getByRole("button", { name: "Expand General" })).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(within(fluent).queryByRole("button", { name: "Open Trash" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(await within(fluent).findByRole("button", { name: "Open Trash" })).toBeInTheDocument();
+    expect(await within(general).findByRole("button", { name: "Open Loose" })).toBeInTheDocument();
+  });
+
+  it("shows a flat list in All Icons while searching", async () => {
+    setup({ folderList: { folders: [makeFolder({ id: "ui", name: "UI", iconCount: 3 })], uncategorizedCount: 0 } });
+    expect(await screen.findByRole("region", { name: "UI" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox"), "alp");
+    await waitFor(() => expect(listIcons).toHaveBeenLastCalledWith("p1", { sort: "unicode", limit: 200, search: "alp" }));
+    expect(screen.queryByRole("region", { name: "UI" })).not.toBeInTheDocument();
   });
 
   it("asks for only the selected folder's icons", async () => {
@@ -483,11 +532,27 @@ describe("showing icons", () => {
 describe("empty states", () => {
   beforeEach(() => listIcons.mockResolvedValue(reply([])));
 
-  it("directs editors to a folder to upload when All Icons is empty", async () => {
+  it("uploads from All Icons into Uncategorized by default", async () => {
+    const added = makeIcon({ id: "uncategorized-upload", name: "New icon", folderId: null });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(iconsApi.uploadIcons).mockResolvedValue({ created: [added], replaced: [], skipped: [], errors: [], foldersCreated: 0 });
     setup();
     expect(await screen.findByText("No icons yet.")).toBeInTheDocument();
-    expect(screen.getByText("Choose Uncategorized or a folder to upload icons.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Upload Icons" })).not.toBeInTheDocument();
+    expect(screen.getByText("Uploads go to Uncategorized unless you choose a folder.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Upload Icons" })).toHaveLength(2);
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Upload Icons" })[0] as HTMLElement);
+    await userEvent.upload(
+      screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement,
+      new File(["<svg/>"], "new.svg", { type: "image/svg+xml" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 file" }));
+
+    await waitFor(() => expect(iconsApi.uploadIcons).toHaveBeenCalledWith(
+      "p1",
+      [expect.objectContaining({ name: "new.svg" })],
+      { folderId: null, strategy: "rename", optimize: false, tags: [] },
+    ));
   });
 
   it("invites adding icons from Uncategorized", async () => {

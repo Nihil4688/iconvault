@@ -15,6 +15,7 @@ import { cacheBuild } from "../../lib/fontBuildCache";
 import { defaultFontOptions } from "../../lib/fontDefaults";
 import { loadPreviewFont, nextPreviewFamily } from "../../lib/fontPreview";
 import { pluralize, savingsPercent } from "../../lib/format";
+import { buildFolderTree, flattenFolderTree, folderPath } from "../../lib/folderTree";
 import { DEFAULT_APPEARANCE } from "../../lib/iconAppearance";
 import { clearNewIconBadges, newIconStorageKey, readNewIconIds, writeNewIconIds } from "../../lib/newIconBadges";
 import { SURFACES, type Surface } from "../../lib/previewSurface";
@@ -22,6 +23,7 @@ import { triggerBrowserDownload } from "../../utils/zipBundle";
 import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import BulkBar from "./BulkBar";
+import FolderIconGroup from "./FolderIconGroup";
 import { MoveIconsDialog, TagIconsDialog } from "./BulkDialogs";
 import IconCard from "./IconCard";
 import IconDrawer from "./IconDrawer";
@@ -59,6 +61,7 @@ export default function IconsTab() {
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const folderRoute = new URLSearchParams(locationSearch).get("folder") ?? "all";
   const newIconKey = newIconStorageKey(project.id);
   const [storedNewIcons, setStoredNewIcons] = useState(() => {
@@ -73,8 +76,18 @@ export default function IconsTab() {
   const [focusPending, setFocusPending] = useState(false);
   const newIconIds = storedNewIcons.key === newIconKey ? storedNewIcons.ids : readNewIconIds(newIconKey);
 
+  // All Icons in the grid, without a search, is shown folder by folder (see FolderIconGroup): Uncategorized first, then the folders in tree order. Each group loads its own icons. Until the folder counts have arrived there are no groups, so the plain grid shows instead.
+  const groups = selectedFolder === "all" && view === "grid" && !search
+    ? [
+        ...(folderList.uncategorizedCount > 0 ? [{ id: "root", label: project.uncategorizedName || "Uncategorized", count: folderList.uncategorizedCount }] : []),
+        ...flattenFolderTree(buildFolderTree(folderList.folders))
+          .filter((folder) => folder.iconCount > 0)
+          .map((folder) => ({ id: folder.id, label: folderPath(folderList.folders, folder.id), count: folder.iconCount })),
+      ]
+    : [];
+  const grouped = groups.length > 0;
   // "Show more" only lasts while the filters stay the same.
-  const filterKey = [project.id, selectedFolder, search, sort].join("|");
+  const filterKey = [project.id, selectedFolder, search, sort, grouped].join("|");
   const [limitState, setLimitState] = useState({ key: "", value: PAGE });
   const limit = limitState.key === filterKey ? limitState.value : PAGE;
 
@@ -83,6 +96,7 @@ export default function IconsTab() {
     limit,
     ...(selectedFolder === "all" ? {} : { folderId: selectedFolder, includeSubfolders: false }),
     ...(search ? { search } : {}),
+    ...(grouped ? { svg: false } : {}),
   };
   const icons = useResource(`icons:${filterKey}:${limit}:${iconsVersion}`, () => listIcons(project.id, params));
   const shown = icons.data?.icons ?? EMPTY_ICONS;
@@ -148,7 +162,7 @@ export default function IconsTab() {
     setSearchText("");
     const changesFolder = (selectedFolder !== "all" && currentFolderId !== target.folderId) || (openFolder && selectedFolder === "all");
     const focusFolder = changesFolder ? target.folderId ?? "root" : selectedFolder;
-    const focusFilterKey = [project.id, focusFolder, "", sort].join("|");
+    const focusFilterKey = [project.id, focusFolder, "", sort, focusFolder === "all" && grouped].join("|");
     const folderIconCount = target.folderId === null
       ? folderList.uncategorizedCount
       : folderList.folders.find((folder) => folder.id === target.folderId)?.iconCount;
@@ -301,6 +315,31 @@ export default function IconsTab() {
     return parts.length > 0 ? `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase()) : "Nothing was added.";
   }
 
+  const allGroupsCollapsed = groups.length > 0 && groups.every((group) => collapsedGroups.has(group.id));
+
+  function toggleGroup(id: string) {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectGroup(ids: string[], checked: boolean) {
+    if (checked) setSelectedIcons([...new Set([...selection.ids, ...ids])]);
+    else {
+      const idsToRemove = new Set(ids);
+      setSelectedIcons(selection.ids.filter((id) => !idsToRemove.has(id)));
+    }
+  }
+
+  function renderIconCard(icon: IconItem) {
+    return (
+      <IconCard key={icon.id} icon={icon} isNew={newIconIds.has(icon.id)} onElement={(element) => { if (element) iconElements.current.set(icon.id, element); else iconElements.current.delete(icon.id); }} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
+    );
+  }
+
   const emptyProject = !icons.loading && total === 0 && !search && selectedFolder === "all";
   const noIconsInScope = project.iconCount === 0 || (!icons.loading && total === 0 && selectedFolder !== "all" && !search);
   const appearanceIsDefault = appearance.size === DEFAULT_APPEARANCE.size && appearance.color === DEFAULT_APPEARANCE.color;
@@ -320,7 +359,7 @@ export default function IconsTab() {
         onAppearance={setAppearance}
         appearanceScope={selectedFolder === "all" ? "all" : "folder"}
         actionsHost={actionsSlot}
-        canAdd={project.access.canAddIcons && selectedFolder !== "all"}
+        canAdd={project.access.canAddIcons}
         onUpload={() => setDialog("add")}
         disabled={noIconsInScope}
       />
@@ -362,8 +401,8 @@ export default function IconsTab() {
             <p className="mt-2 text-base font-semibold">
               {search ? `No icons match “${search}”.` : emptyProject ? "No icons yet." : selectedFolder === "root" ? "No uncategorized icons." : "This folder is empty."}
             </p>
-            <p className="mx-auto mt-1 text-sm text-muted-foreground">{search ? "Try a different search." : selectedFolder === "all" && project.access.canAddIcons ? "Choose Uncategorized or a folder to upload icons." : project.access.canAddIcons ? "Upload icons to get started." : "The owner has not added any here yet."}</p>
-            {!search && selectedFolder !== "all" && project.access.canAddIcons && (
+            <p className="mx-auto mt-1 text-sm text-muted-foreground">{search ? "Try a different search." : selectedFolder === "all" && project.access.canAddIcons ? "Uploads go to Uncategorized unless you choose a folder." : project.access.canAddIcons ? "Upload icons to get started." : "The owner has not added any here yet."}</p>
+            {!search && project.access.canAddIcons && (
               <Button variant="primary" className="mt-4" onClick={() => setDialog("add")}>
                 Upload Icons
               </Button>
@@ -371,6 +410,12 @@ export default function IconsTab() {
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
+            {grouped && (
+              <div className="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 pr-7 pt-4">
+                <h2 className="text-xl font-bold tracking-tight">All Icons</h2>
+                <p className="text-sm text-muted-foreground">Showing icons from every folder · {pluralize(total, "icon")}</p>
+              </div>
+            )}
             <div className="flex shrink-0 items-center justify-between py-2 pr-7">
               <SelectAllBar
                 total={total}
@@ -379,6 +424,15 @@ export default function IconsTab() {
                 onSelectAll={(checked) => { void selectAllIcons(checked); }}
               />
               <div className="flex items-center gap-2">
+                {grouped && (
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups(allGroupsCollapsed ? new Set() : new Set(groups.map((group) => group.id)))}
+                    className="mr-2 rounded-md px-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {allGroupsCollapsed ? "Expand all" : "Collapse all"}
+                  </button>
+                )}
                 {!appearanceIsDefault && (
                   <button
                     type="button"
@@ -400,12 +454,31 @@ export default function IconsTab() {
               </div>
             )}
             <div className={view === "list" ? "min-h-0 flex-1 pr-3 flex flex-col" : "min-h-0 flex-1"}>
-            {view === "grid" ? (
+            {grouped ? (
+              <div ref={iconScrollContainer} data-testid="icon-scroll-container" className="h-full space-y-4 overflow-y-auto pb-24 pl-1 pr-3 pt-1">
+                {groups.map((group) => (
+                  <FolderIconGroup
+                    key={group.id}
+                    projectId={project.id}
+                    folderId={group.id}
+                    label={group.label}
+                    count={group.count}
+                    sort={sort}
+                    iconsVersion={iconsVersion}
+                    collapsed={collapsedGroups.has(group.id)}
+                    onToggleCollapsed={() => toggleGroup(group.id)}
+                    selectedIds={selectedIds}
+                    selectionDisabled={selectionDisabled || selectingAll}
+                    onSelectGroup={selectGroup}
+                    onError={(message) => showToast(message, "error")}
+                    renderIcon={renderIconCard}
+                  />
+                ))}
+              </div>
+            ) : view === "grid" ? (
               <div ref={iconScrollContainer} data-testid="icon-scroll-container" onScroll={loadMoreOnScroll} className="h-full overflow-y-auto pb-24 pl-1 pr-3 pt-1">
                 <ul className={`grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 ${icons.loading ? "opacity-60" : ""}`}>
-                  {shown.map((icon) => (
-                    <IconCard key={icon.id} icon={icon} isNew={newIconIds.has(icon.id)} onElement={(element) => { if (element) iconElements.current.set(icon.id, element); else iconElements.current.delete(icon.id); }} purpose={project.purpose} idPrefix={project.prefix} selected={!selectionDisabled && selection.has(icon.id)} selectionDisabled={selectionDisabled} surface={surface} appearance={appearanceForFolder(icon.folderId)} canDrag={canEdit} dragIds={() => (selection.has(icon.id) ? selection.ids : [icon.id])} onToggle={() => toggleSelectedIcon(icon.id)} onOpen={() => setOpenId(icon.id)} />
-                  ))}
+                  {shown.map(renderIconCard)}
                 </ul>
                 {pagination}
               </div>

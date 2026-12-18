@@ -178,7 +178,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       const renamed = await paste(p.id, "Arrow", SVG('<path d="M2 2h9v9z"/>'));
       assert.equal(renamed.status, 201);
       assert.equal(renamed.body.icon.slug, "arrow-1");
-      assert.equal(renamed.body.icon.name, "Arrow (1)");
+      assert.equal(renamed.body.icon.name, "Arrow-1");
       const renamed2 = await paste(p.id, "Arrow", SVG('<path d="M3 3h9v9z"/>'));
       assert.equal(renamed2.body.icon.slug, "arrow-2");
 
@@ -231,7 +231,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       );
 
       assert.equal(r.status, 201, JSON.stringify(r.body));
-      assert.deepEqual(r.body.created.map((icon: any) => icon.name), ["Same", "Same (1)"]);
+      assert.deepEqual(r.body.created.map((icon: any) => icon.name), ["Same", "Same-1"]);
       assert.deepEqual(r.body.created.map((icon: any) => icon.slug), ["same", "same-1"]);
     });
 
@@ -355,6 +355,21 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal(r.body.created.length, 1);
       const sub = (await h.call(owner.token, "GET", `/api/projects/${p.id}/folders`)).body.folders.find((f: any) => f.name === "Sub");
       assert.equal(sub.parentId, base.id);
+    });
+
+    it("rejects ZIP paths that would exceed three folder levels without creating partial folders", async () => {
+      const p = await newProject("Deep zip");
+      const category = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Category" })).body;
+      const subcategory = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Subcategory", parentId: category.id })).body;
+      const zip = new File([zipSync({ "Nested/Too deep/icon.svg": strToU8(SVG()) })], "deep.zip", { type: "application/zip" });
+
+      const result = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([zip], { folderId: subcategory.id }));
+
+      assert.equal(result.status, 200);
+      assert.equal(result.body.created.length, 0);
+      assert.match(result.body.errors[0].message, /3 levels/);
+      assert.equal(result.body.foldersCreated, 0);
+      assert.equal((await h.call(owner.token, "GET", `/api/projects/${p.id}/folders`)).body.folders.length, 2);
     });
 
     it("reports a broken ZIP without failing the other files", async () => {
@@ -541,7 +556,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       const restored = await h.call(owner.token, "POST", `/api/icons/${old.id}/restore`);
       assert.equal(restored.status, 200);
       assert.equal(restored.body.icon.slug, "home-1");
-      assert.equal(restored.body.icon.name, "Home (1)");
+      assert.equal(restored.body.icon.name, "Home-1");
       assert.equal(restored.body.icon.deletedAt, null);
       assert.match(restored.body.adjusted[0], /id changed/);
     });

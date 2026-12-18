@@ -14,6 +14,7 @@ import ProjectGroup from "../models/ProjectGroup.js";
 import User from "../models/User.js";
 import { assertProjectRoom } from "../lib/quotas.js";
 import { deleteIconsAndVersions } from "./cascade.js";
+import { assertFolderHierarchyWithinLimit } from "./folderService.js";
 import { deleteFontBuilds } from "./fontHistory.js";
 import { deleteSpriteBuilds } from "./spriteHistory.js";
 
@@ -421,6 +422,7 @@ export async function deleteProject(project: HydratedDocument<ProjectDoc>) {
 
 // Copies a project the actor can view into a new private project they own: folders (parents first) and active icons. Versions, the trash and build history are not copied.
 export async function duplicateProject(source: HydratedDocument<ProjectDoc>, actor: SignedInActor, createdVia: "manual" | "mcp" = "manual") {
+  await assertFolderHierarchyWithinLimit(source._id);
   await assertProjectRoom(actor.id);
   const copy = await Project.create({
     ownerId: new mongoose.Types.ObjectId(actor.id),

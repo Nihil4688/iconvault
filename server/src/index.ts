@@ -4,6 +4,7 @@ import { createApp } from "./app.js";
 import { connectDb } from "./config/db.js";
 import { assertProductionConfig } from "./config/production.js";
 import { warnIfNoAdmins } from "./lib/admins.js";
+import { migrateLegacyDuplicateIconNames } from "./services/iconService.js";
 
 assertProductionConfig();
 const app = createApp();
@@ -13,6 +14,11 @@ async function start() {
     warnIfNoAdmins();
     try {
         await connectDb();
+        try {
+            await migrateLegacyDuplicateIconNames();
+        } catch (err) {
+            console.error("[server] Could not migrate legacy duplicate icon names.", err);
+        }
     } catch (err) {
         console.error("[server] Starting without DB connection.");
     }

@@ -6,6 +6,7 @@ import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
 import Folder from "../../src/models/Folder.js";
 import Organization from "../../src/models/Organization.js";
+import Project from "../../src/models/Project.js";
 import ProjectGroup from "../../src/models/ProjectGroup.js";
 import { SVG, hasDatabase, startHarness, type TestUser } from "./harness.js";
 
@@ -517,6 +518,21 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       const priv = await makeProject(owner.token, { name: "Hidden" });
       assert.equal((await h.call(other.token, "POST", `/api/projects/${priv.id}/duplicate`)).status, 404);
     });
+
+    it("does not duplicate a legacy project with categories deeper than the limit", async () => {
+      const source = await makeProject(owner.token, { name: "Legacy deep", visibility: "organization" });
+      let parentId: mongoose.Types.ObjectId | null = null;
+      for (let depth = 1; depth <= 4; depth += 1) {
+        const folder = await Folder.create({ projectId: new mongoose.Types.ObjectId(source.id), parentId, name: `Level ${depth}`, orderIndex: 0 });
+        parentId = folder._id;
+      }
+
+      const result = await h.call(other.token, "POST", `/api/projects/${source.id}/duplicate`);
+
+      assert.equal(result.status, 400);
+      assert.match(result.body.error, /3 levels/);
+      assert.equal(await Project.countDocuments({ ownerId: new mongoose.Types.ObjectId(other.id), name: "Legacy deep (Copy)" }), 0);
+    });
   });
 
   describe("folders", () => {
@@ -534,6 +550,23 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(a.body.parentId, null);
       assert.equal(b.body.orderIndex, a.body.orderIndex + 1);
       assert.equal(a1.body.parentId, a.body.id);
+    });
+
+    it("allows three category levels and rejects creation below them", async () => {
+      const p = await makeProject(owner.token, { name: "Category depth" });
+      const mk = (name: string, parentId: string | null = null) =>
+        h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name, parentId });
+      const category = await mk("Category");
+      const subcategory = await mk("Subcategory", category.body.id);
+      const nestedSubcategory = await mk("Nested", subcategory.body.id);
+
+      assert.equal(category.status, 201);
+      assert.equal(subcategory.status, 201);
+      assert.equal(nestedSubcategory.status, 201);
+
+      const tooDeep = await mk("Too deep", nestedSubcategory.body.id);
+      assert.equal(tooDeep.status, 400);
+      assert.match(tooDeep.body.error, /3 levels/);
     });
 
     it("refuses duplicate sibling names, ignoring case, but allows them under different parents", async () => {
@@ -598,6 +631,21 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       const clash = await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Z", parentId: a.body.id });
       await h.call(owner.token, "PATCH", `/api/folders/${clash.body.id}`, { name: "C" });
       assert.equal((await move(clash.body.id, null)).status, 409, "a sibling with the same name at the destination");
+    });
+
+    it("rejects moves that would place any descendant beyond the third level", async () => {
+      const p = await makeProject(owner.token, { name: "Move depth" });
+      const mk = (name: string, parentId: string | null = null) =>
+        h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name, parentId });
+      const category = await mk("Category");
+      const subcategory = await mk("Subcategory", category.body.id);
+      const moving = await mk("Moving");
+      const child = await mk("Child", moving.body.id);
+      const move = await h.call(owner.token, "POST", `/api/folders/${moving.body.id}/move`, { parentId: subcategory.body.id });
+
+      assert.equal(child.status, 201);
+      assert.equal(move.status, 400);
+      assert.match(move.body.error, /3 levels/);
     });
 
     it("refuses to move a folder under a parent from another project", async () => {
