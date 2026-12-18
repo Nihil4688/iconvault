@@ -37,7 +37,8 @@ export async function getSharing(project: ProjectDocument, actor: SignedInActor)
   const organization = owner?.organizationId ? await Organization.findById(owner.organizationId).lean() : null;
   const full = canShare(actor, project);
   return {
-    visibility: project.visibility,
+    // Anything but Sync Community counts as private (see serialize in projectService).
+    visibility: project.visibility === "organization" ? ("organization" as const) : ("private" as const),
     isArchived: project.isArchived,
     organizationRole: project.organizationRole,
     // The group the library is in (null: General), so the Share box can show and change its Community group.
