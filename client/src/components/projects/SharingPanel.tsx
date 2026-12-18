@@ -14,7 +14,7 @@ import { SelectField } from "../ui/Fields";
 import HighlightText from "../ui/HighlightText";
 import PersonAvatar from "../ui/PersonAvatar";
 import CommunityGroupSelect from "./CommunityGroupSelect";
-import { choiceOfGroupId, groupIdOfChoice } from "./communityGroups";
+import { choiceOfGroupId, groupIdOfChoice, isGroupChoiceReady, NEW_GROUP_CHOICE, resolveGroupChoice } from "./communityGroups";
 
 const ROLE_LABELS: Record<ShareRole, string> = { viewer: "Can view", editor: "Can edit" };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -106,6 +106,9 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   const isOwner = sharing?.owner?.id !== undefined && sharing.owner.id === currentUser?.id;
   const [pendingCommunity, setPendingCommunity] = useState(false);
   const [groupChoice, setGroupChoice] = useState("");
+  // "+ New group…": the name typed for it, and whether a Sync Community library is being moved into a new group (that waits for Move, like sharing waits for Share).
+  const [newGroupName, setNewGroupName] = useState("");
+  const [movingToNew, setMovingToNew] = useState(false);
   const showsGroup = sharing?.access.canManage === true && isOwner && (pendingCommunity || sharing.visibility === "organization");
   const community = useResource(showsGroup ? `community-groups:share:${projectId}` : null, listCommunityGroups);
 
@@ -230,20 +233,39 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   const communityGroups = community.loading || community.error ? null : (community.data ?? null);
 
   async function shareWithCommunity() {
-    if (groupChoice === "") return;
+    if (!isGroupChoiceReady(groupChoice, newGroupName)) return;
     const done = await run(async () => {
-      await updateProject(projectId, { visibility: "organization", groupId: groupIdOfChoice(groupChoice) });
+      const { groupId } = await resolveGroupChoice(groupChoice, newGroupName);
+      await updateProject(projectId, { visibility: "organization", groupId });
       return getSharing(projectId);
     }, "Shared with Sync Community.");
     if (done) setPendingCommunity(false);
   }
 
   function moveToGroup(choice: string) {
+    if (choice === NEW_GROUP_CHOICE) {
+      setNewGroupName("");
+      setMovingToNew(true);
+      return;
+    }
+    setMovingToNew(false);
     void run(async () => {
       await updateProject(projectId, { groupId: groupIdOfChoice(choice) });
       return getSharing(projectId);
     }, "Community group changed.");
   }
+
+  async function moveToNewGroup() {
+    if (!isGroupChoiceReady(NEW_GROUP_CHOICE, newGroupName)) return;
+    const done = await run(async () => {
+      const { groupId } = await resolveGroupChoice(NEW_GROUP_CHOICE, newGroupName);
+      await updateProject(projectId, { groupId });
+      return getSharing(projectId);
+    }, "Moved to the new group.");
+    if (done) setMovingToNew(false);
+  }
+
+  const waiting = pendingCommunity || movingToNew;
   const adding = picked.length > 0 || text.trim() !== "";
 
   return (
@@ -422,10 +444,12 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
               onChange={(next) => {
                 if (next === "organization" && sharing.visibility !== "organization" && isOwner) {
                   setGroupChoice("");
+                  setNewGroupName("");
                   setPendingCommunity(true);
                   return;
                 }
                 setPendingCommunity(false);
+                setMovingToNew(false);
                 if (next !== sharing.visibility) void run(() => updateSharing(projectId, { visibility: next as ProjectVisibility }), "General access changed.");
               }}
               triggerClassName={cn(PLAIN_TRIGGER, "h-9 font-medium")}
@@ -456,21 +480,31 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
         {showsGroup && (
           <div className="mt-3 space-y-2.5">
             <CommunityGroupSelect
-              value={pendingCommunity ? groupChoice : choiceOfGroupId(sharing.groupId)}
+              value={pendingCommunity ? groupChoice : movingToNew ? NEW_GROUP_CHOICE : choiceOfGroupId(sharing.groupId)}
               onChange={(value) => (pendingCommunity ? setGroupChoice(value) : moveToGroup(value))}
               groups={communityGroups}
               loading={community.loading}
               loadError={!community.loading && community.error !== null}
               disabled={busy}
               currentGroupId={pendingCommunity ? null : sharing.groupId}
+              newGroupName={newGroupName}
+              onNewGroupName={setNewGroupName}
             />
-            {pendingCommunity && (
+            {waiting && (
               <div className="flex justify-end gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setPendingCommunity(false)} disabled={busy}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPendingCommunity(false);
+                    setMovingToNew(false);
+                  }}
+                  disabled={busy}
+                >
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => void shareWithCommunity()} disabled={groupChoice === ""} loading={busy}>
-                  Share
+                <Button variant="primary" size="sm" onClick={() => void (pendingCommunity ? shareWithCommunity() : moveToNewGroup())} disabled={!isGroupChoiceReady(pendingCommunity ? groupChoice : NEW_GROUP_CHOICE, newGroupName)} loading={busy}>
+                  {pendingCommunity ? "Share" : "Move"}
                 </Button>
               </div>
             )}

@@ -205,6 +205,34 @@ describe("ShareProjectDialog", () => {
     expect(screen.queryByText(/Allow editors/)).not.toBeInTheDocument();
   });
 
+  it("shares into a new group of your own, and moves a Sync Community library into another new one", async () => {
+    vi.mocked(projectsApi.updateProject).mockResolvedValue({} as never);
+    vi.mocked(projectsApi.createProjectGroup).mockResolvedValueOnce({ id: "g5", name: "Payment icons", projectCount: 0, canManage: true }).mockResolvedValueOnce({ id: "g6", name: "Flags", projectCount: 0, canManage: true });
+    renderBox();
+    await screen.findByRole("button", { name: "Who can open this library: Only people invited" });
+    await choose(/^Who can open this library/, "Sync Community");
+    const field = await screen.findByRole("combobox", { name: /^Community group/ });
+    await waitFor(() => expect(field).toBeEnabled());
+    await userEvent.selectOptions(field, "new-group");
+    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: /^New group name/ }), "Payment icons");
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", groupId: "g5" }));
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(projectsApi.createProjectGroup).toHaveBeenCalledWith("Payment icons");
+    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g5" });
+    await screen.findByText("Shared with Sync Community.");
+
+    // Already shared: picking "+ New group…" waits for a name and Move.
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /^Community group/ }), "new-group");
+    expect(projectsApi.updateProject).toHaveBeenCalledTimes(1);
+    await userEvent.type(screen.getByRole("textbox", { name: /^New group name/ }), "Flags");
+    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", groupId: "g6" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(projectsApi.updateProject).toHaveBeenLastCalledWith("p1", { groupId: "g6" });
+    await screen.findByText("Moved to the new group.");
+    expect(screen.queryByRole("button", { name: "Move" })).not.toBeInTheDocument();
+  });
+
   it("goes back to Only people invited when picking a Community group is cancelled", async () => {
     vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([]);
     renderBox();

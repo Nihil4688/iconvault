@@ -325,6 +325,33 @@ describe("the card", () => {
     expect(await screen.findByText("“Core” is now in Sync Community, in “Brand Essentials”.")).toBeInTheDocument();
   });
 
+  it("makes a new group of your own while sharing with Sync Community, and refuses a name already taken", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
+    api.createProjectGroup.mockRejectedValueOnce(new ApiError('Group name "Payments" already exists.', 409)).mockResolvedValue({ id: "g5", name: "Payment icons", projectCount: 0, canManage: true });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Share with Sync Community" }));
+    const field = await screen.findByRole("combobox", { name: /^Community group/ });
+    await waitFor(() => expect(field).toBeEnabled());
+    await userEvent.selectOptions(field, "new-group");
+    const name = screen.getByRole("textbox", { name: /^New group name/ });
+    expect(name).toHaveFocus();
+    // Share waits for a name.
+    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
+
+    await userEvent.type(name, "Payments");
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(await screen.findByText('Group name "Payments" already exists.')).toBeInTheDocument();
+    expect(api.updateProject).not.toHaveBeenCalled();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, " Payment icons ");
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.createProjectGroup).toHaveBeenLastCalledWith("Payment icons");
+    expect(api.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g5" });
+    expect(await screen.findByText("“Core” is now in Sync Community, in “Payment icons”.")).toBeInTheDocument();
+  });
+
   it("does not ask for a group when making a library private", async () => {
     api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core", visibility: "organization" })]);
     renderPage();
