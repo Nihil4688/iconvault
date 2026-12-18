@@ -1,11 +1,10 @@
 // The home screen's sidebar: Home, My libraries, Shared and Community, each with its groups and how many libraries they hold. New group opens a small field in place, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, UserRound, Users, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { createProjectGroup } from "../../api/projects";
 import type { ProjectGroup } from "../../api/types";
 import { cn } from "../../lib/cn";
-import { GENERAL, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
+import { GENERAL, MY_PROJECTS, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
 import ActionMenu from "../ui/ActionMenu";
 import { dropClass, type LibraryDrag } from "./useLibraryDrag";
 
@@ -33,30 +32,6 @@ const SECTION_COUNT: Record<LibraryCategory, string> = {
 // The sections whose groups are folded away, remembered in this browser.
 const COLLAPSED_KEY = "libraryNav:collapsed";
 const CATEGORY_IDS: readonly LibraryCategory[] = ["mine", "shared", "community"];
-
-// Whether "My projects" under Community is open, remembered in this browser. Closed unless opened.
-const MY_PROJECTS_KEY = "libraryNav:myProjectsOpen";
-
-function useMyProjectsOpen(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => {
-    try {
-      return window.localStorage.getItem(MY_PROJECTS_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  function toggle() {
-    setOpen((current) => {
-      try {
-        window.localStorage.setItem(MY_PROJECTS_KEY, current ? "0" : "1");
-      } catch {
-        // Still applies until the page is closed.
-      }
-      return !current;
-    });
-  }
-  return [open, toggle];
-}
 
 function useCollapsedSections(): [Set<LibraryCategory>, (id: LibraryCategory) => void] {
   const [collapsed, setCollapsed] = useState<Set<LibraryCategory>>(() => {
@@ -170,7 +145,6 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
   const ownIds = groups.mine.flatMap((entry) => (entry.group?.canManage ? [entry.id] : []));
   // While one of your libraries in a group is dragged, General is a place to drop it even when it has no libraries yet.
   const [collapsed, toggleSection] = useCollapsedSections();
-  const [myProjectsOpen, toggleMyProjects] = useMyProjectsOpen();
   // Your own libraries in Community, from all its groups and General, by name.
   const myCommunity = userId
     ? groups.community
@@ -209,25 +183,12 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
               </div>
             )}
             {id === "community" && !collapsed.has(id) && myCommunity.length > 0 && (
-              // Your own libraries in Community, in one list, so you can find and update your work.
-              <div>
-                <button type="button" aria-expanded={myProjectsOpen} onClick={toggleMyProjects} className={rowClass(false, true)}>
-                  <ChevronRight aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0 transition-transform duration-150", myProjectsOpen && "rotate-90")} />
-                  <span className="min-w-0 flex-1 truncate">My projects</span>
-                  <span className={countClass}>{myCommunity.length}</span>
-                </button>
-                {myProjectsOpen && (
-                  <ul aria-label="My projects" className="space-y-px">
-                    {myCommunity.map((project) => (
-                      <li key={project.id}>
-                        <Link to={`/projects/${project.id}`} title={project.name} className={cn(rowClass(false, true), "pl-13 truncate")}>
-                          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              // Your own libraries in Community: opens a table of them, with the group each one is in.
+              <button type="button" aria-current={tab === "community" && groupId === MY_PROJECTS ? "page" : undefined} onClick={() => onSelect("community", MY_PROJECTS)} className={rowClass(tab === "community" && groupId === MY_PROJECTS, true)}>
+                <UserRound aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">My projects</span>
+                <span className={countClass}>{myCommunity.length}</span>
+              </button>
             )}
             {id !== "all" &&
               !collapsed.has(id) &&

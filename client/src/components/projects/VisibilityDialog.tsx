@@ -1,13 +1,11 @@
-// Asks before a library is shared with Sync Community (everyone in the organization, view only, listed in Community) or made private again. Sharing it also asks which Community group it shows in: General (no group) unless one of the groups already in Community is picked, including groups other people made.
+// Asks before a library is shared with Sync Community (everyone in the organization, view only, listed in Community) or made private again. Sharing it also asks which Community group it shows in; nothing is picked at first, and General (no group) is one of the choices next to the groups already in Community, including groups other people made.
 import { useState } from "react";
 import { listCommunityGroups, updateProject } from "../../api/projects";
 import type { ProjectSummary } from "../../api/types";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import { SelectField } from "../ui/Fields";
 import { useResource } from "../../hooks/useResource";
-
-// The dropdown's value for General: no group.
-const GENERAL = "";
+import CommunityGroupSelect from "./CommunityGroupSelect";
+import { groupIdOfChoice } from "./communityGroups";
 
 type VisibilityDialogProps = {
   library: ProjectSummary | null;
@@ -25,17 +23,12 @@ export default function VisibilityDialog({ library, onClose, onChanged }: Visibi
   const loading = community.loading;
   const loadError = !loading && community.error !== null;
   const groups = loading || loadError ? null : (community.data ?? null);
-  // The choice belongs to the library it was made for, so the box starts on General each time.
-  const [picks, setPicks] = useState<{ libraryId: string | null; value: string }>({ libraryId: null, value: GENERAL });
-  const choice = picks.libraryId === libraryId ? picks.value : GENERAL;
+  // The choice belongs to the library it was made for, so the box starts with nothing picked each time.
+  const [picks, setPicks] = useState<{ libraryId: string | null; value: string }>({ libraryId: null, value: "" });
+  const choice = picks.libraryId === libraryId ? picks.value : "";
 
   const name = library?.name ?? "";
   const picked = groups?.find((group) => group.id === choice) ?? null;
-  const hint = loadError
-    ? "Could not load the Community groups. It moves to General; you can try again later."
-    : groups && groups.length === 0
-      ? "No groups are in Community yet, so it moves to General."
-      : "It moves to General unless you pick a group. Groups made by others stay theirs; your library is only shown in them.";
 
   return (
     <ConfirmDialog
@@ -48,14 +41,7 @@ export default function VisibilityDialog({ library, onClose, onChanged }: Visibi
             <p>
               Share <span className="font-semibold">“{name}”</span> with Sync Community? Everyone in the organization can find it in Community and open it. They can only view it and copy icons; people you invited as editors can still edit.
             </p>
-            <SelectField label="Community group" hint={hint} value={choice} onChange={(event) => setPicks({ libraryId, value: event.target.value })} disabled={loading}>
-              <option value={GENERAL}>{loading ? "Loading groups…" : "General (no group)"}</option>
-              {(groups ?? []).map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name} · {group.mine ? "yours" : `by ${group.ownerName}`} · {group.projectCount} {group.projectCount === 1 ? "library" : "libraries"}
-                </option>
-              ))}
-            </SelectField>
+            <CommunityGroupSelect value={choice} onChange={(value) => setPicks({ libraryId, value })} groups={groups} loading={loading} loadError={loadError} />
           </div>
         ) : (
           <p>
@@ -64,11 +50,14 @@ export default function VisibilityDialog({ library, onClose, onChanged }: Visibi
         )
       }
       confirmLabel={goingPublic ? "Share" : "Make Private"}
+      // A Community group must be picked first (General is one of the choices).
+      confirmDisabled={goingPublic && choice === ""}
       onClose={onClose}
       onConfirm={async () => {
         if (!library) return;
         if (goingPublic) {
-          await updateProject(library.id, { visibility: "organization", groupId: picked ? picked.id : null });
+          if (choice === "") return;
+          await updateProject(library.id, { visibility: "organization", groupId: groupIdOfChoice(choice) });
           onChanged(library, "organization", picked?.name ?? null);
         } else {
           await updateProject(library.id, { visibility: "private" });

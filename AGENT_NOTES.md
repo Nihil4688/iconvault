@@ -6,6 +6,56 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 
 ---
 
+## 2026-12-18: Community group dropdown in the Share box; no default group
+
+- **Branch:** `share-module`
+- **What changed:**
+  - **One shared dropdown** (`components/projects/CommunityGroupSelect.tsx`, values in `communityGroups.ts`):
+    - It starts on a disabled "Select the group" placeholder.
+    - General (no group) is one of the choices, next to the groups already in Community. Nothing is picked by default.
+    - It is marked required (red *).
+  - **Share with Sync Community box** (`VisibilityDialog.tsx`): uses it, and Share stays off until a group is picked (new `confirmDisabled` option on `ConfirmDialog`).
+  - **Share box** (`SharingPanel.tsx`):
+    - Choosing Sync Community no longer saves at once. The group dropdown appears with Share and Cancel; Share saves visibility and group together through `updateProject`.
+    - Once a library is in Sync Community, the same dropdown shows its current group and moves it straight away.
+    - Only the owner gets the dropdown, because the server lets only the owner change a library's group. An admin sharing someone else's library keeps the old one-step behaviour.
+  - **Server:** the sharing reply now includes `groupId`, so the Share box knows the current group.
+- **Why:** requested by the user.
+- **Tested:**
+  - Share box, library components and home screen tests: 56 of 56 pass.
+  - 2 new Share box tests: sharing with a group, then moving it; and Cancel.
+  - Not checked in the browser by Claude.
+- **Committed:** yes (2026-12-18 commit).
+
+## 2026-12-18: "My projects" opens a page of your Community cards by group
+
+- **Branch:** `share-module`
+- **What changed:**
+  - In the sidebar, "My projects" under Community is a plain row (person icon, count) instead of a dropdown listing names.
+  - Clicking it opens `?tab=community&group=my-projects`. The page shows only your own Community libraries, as cards under a heading for the group each one is in (General when none), with the usual card menus.
+  - A table version was tried first; the user preferred cards under groups, so it was removed before committing.
+  - The card's actions menu moved to `components/projects/libraryActions.tsx` (`libraryActions`, `ProjectCardActions`).
+  - Also fixed:
+    - Yesterday's Settings test used `unmount`, which its helper doesn't return. It now uses `cleanup()`.
+    - Three home screen tests from yesterday failed because one's own Community library now also shows under My projects; they're updated.
+- **Why:** requested by the user.
+- **Main files:** `client/src/components/projects/LibraryNav.tsx`, `client/src/pages/DashboardPage.tsx`, `client/src/components/projects/ProjectCard.tsx`, `client/src/components/projects/libraryActions.tsx`, and the tests `DashboardPage.test.tsx` and `TrashSettings.test.tsx`.
+- **Tested:**
+  - Type check and lint pass.
+  - Home screen tests: 40 of 40 pass.
+  - Earlier run, before the switch to cards: 55 of 55 across the home screen and library components.
+  - Not checked in the browser by Claude.
+- **Committed:** yes (2026-12-18 commit).
+
+## 2026-12-18: No letter circle on "Created by"
+
+- **Branch:** `share-module`
+- **What changed:** library cards in Shared and Community show just "Created by <name>"; the circle with the creator's first letter is gone.
+- **Why:** requested by the user.
+- **Main file:** `client/src/components/projects/ProjectCard.tsx`.
+- **Tested:** lint passes. Not checked in the browser by Claude; the user's open app picks it up through Vite.
+- **Committed:** yes (2026-12-18 commit).
+
 ## 2026-12-17: "Public" removed completely (no backward compatibility)
 
 - **Branch:** `share-module`
@@ -23,7 +73,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
   - The client tests' "public" fixtures are now "organization"; the old-public Share box test is removed.
 - **Why:** requested by the user: the app is in development and nobody uses it, so no backward compatibility anywhere.
 - **Heads-up:** any library still saved as `public` in a database is no longer recognised. It shows to nobody but its owner and admins, and changing its settings may fail validation. The user said they don't need these kept.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: Draft is for Community only; "Edit in Draft"; "My projects" on the Community page
 
@@ -46,7 +96,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
   - Server: `services/projectService.ts`, `routes/mcpTools.ts`, and the tests `db/projects`, `db/sharing` and `db/adminProjects`.
   - Client: `components/projects/ProjectCard.tsx`, `components/workspace/SettingsTab.tsx`, `components/workspace/ProjectHeader.tsx`, `pages/DashboardPage.tsx`, `lib/libraries.ts`, and their tests.
   - The three Settings draft tests in `TrashSettings.test.tsx` were already failing before today (they looked for old button names). They now test the new rule.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: No Draft / Published switch on cards; new libraries start published
 
@@ -57,7 +107,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
   - Draft still exists (menu, status filter, Settings), and existing drafts are unchanged. Whether to drop drafts altogether is open (see FUTURE_WORKS.md).
 - **Why:** requested by the user: a private library is only visible to its owner, so starting as a draft added nothing.
 - **Main files:** `client/src/components/projects/ProjectCard.tsx`, `client/src/components/projects/NewLibraryDialog.tsx`, `client/src/pages/DashboardPage.tsx`, `client/src/pages/DashboardPage.test.tsx`.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: "My projects" under Community in the sidebar
 
@@ -76,7 +126,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
   - Type check and lint pass.
   - On this run 3 other home screen tests failed on 1-second waits while Windows Explorer held the CPU at 100%. The same tests passed earlier today, so the slowness is the likely cause; not yet confirmed.
   - Not checked in a browser yet, for the same reason.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: Removed "Allow editors to share this library"
 
@@ -85,7 +135,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 - **Why:** requested by the user.
 - **Main files:** server `lib/permissions.ts`, `lib/validation.ts`, `models/Project.ts`, `services/sharingService.ts`, `services/projectService.ts`, `routes/sharingRoutes.ts`, `README.md`; client `components/projects/SharingPanel.tsx`, `api/types.ts`, `api/sharing.ts`.
 - **Tested:** permission and validation unit tests (50 pass); Share box and sharing database tests updated.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: After New library, open its group and point at it
 
@@ -99,7 +149,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 - **Why:** requested by the user.
 - **Main files:** `client/src/pages/DashboardPage.tsx`, `client/src/components/projects/ProjectCard.tsx` (`fresh` prop).
 - **Tested:** 2 new home screen tests and 1 updated; all 38 pass. Checked in a browser with made-up data: created "Refund Icons" from the "Payments" group, which stayed open with the new card first and ringed.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: Sync Community replaces Public; invited people can edit
 
@@ -134,7 +184,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
   - Server: the same 50 old failures as before, no new ones.
   - App: no new failures. The one header test that fails also fails without these changes.
   - Checked in a browser with made-up users in one made-up organization.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: Sidebar sections fold away, counts in coloured circles
 
@@ -143,7 +193,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 - **Why:** requested by the user.
 - **Main file:** `client/src/components/projects/LibraryNav.tsx`.
 - **Tested:** 1 new home screen test (fold, remembered after reopening, count in a circle); all 36 home screen tests pass. Checked in a browser with made-up data, including after a reload.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 ## 2026-12-17: Choose a Community group when making a library public
 
@@ -154,7 +204,7 @@ Each entry says what changed, why, which files, and what was tested. Ideas and b
 - **Client:** new `components/projects/VisibilityDialog.tsx` (replaces the confirm box in `pages/DashboardPage.tsx`); `listCommunityGroups` in `api/projects.ts`; `CommunityGroup` in `api/types.ts`. Toast: "“X” is now public, in “Group”." or "…, in General."
 - **Why:** requested by the user.
 - **Tested:** 2 new home screen tests (dropdown, default General, picking a group, private has none) and the old one updated; 1 database test (list, refusals, joining, leaving when private, group deleted). Checked in a browser with two made-up users: the list showed only the groups in Community, and the library appeared in the other user's group in Community.
-- **Committed:** no.
+- **Committed:** yes (a27b403, pushed to share-module).
 
 - **What changed:** Focus navigation now requests only the destination folder's icon count (up to the existing display cap) instead of always requesting 1,000 icons. A shimmer loading state appears during the jump until the replaced icon is ready.
 - **Why:** The user reported the navigation felt slow and asked for loading feedback.

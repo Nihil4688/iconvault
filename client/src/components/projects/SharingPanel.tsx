@@ -1,6 +1,7 @@
 // The part of the Share box that decides who can open a library, laid out like the reference design: an email field, the people with access, then general access as one dropdown with a line under it saying what the choice means. Everyone who may share sees who has access and can add people as viewers or editors (suggested with their photo while typing); people who may only view see the owner, their own access and the general access. The owner and admins can also change roles, remove people and set general access: "Only people invited" or Sync Community (everyone in the organization, view only, listed in Community). Public is no longer offered; a library made public before shows it until the owner moves it.
 import { Check, CircleHelp, Eye, Lock, Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { listCommunityGroups, updateProject } from "../../api/projects";
 import { addPeople, changeRole, getSharing, listMembers, removePerson, updateSharing } from "../../api/sharing";
 import type { Person, PersonRef, ProjectSharing, ProjectVisibility, ShareRole } from "../../api/types";
 import { useAuth } from "../../context/AuthContext";
@@ -12,6 +13,8 @@ import DropdownSelect from "../ui/DropdownSelect";
 import { SelectField } from "../ui/Fields";
 import HighlightText from "../ui/HighlightText";
 import PersonAvatar from "../ui/PersonAvatar";
+import CommunityGroupSelect from "./CommunityGroupSelect";
+import { choiceOfGroupId, groupIdOfChoice } from "./communityGroups";
 
 const ROLE_LABELS: Record<ShareRole, string> = { viewer: "Can view", editor: "Can edit" };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -98,6 +101,13 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
   const search = useDebounced(text.trim(), 250);
   const canShare = sharing?.access.canShare === true;
   const members = useResource(canShare ? `members:${search}` : null, () => listMembers(search).then((result) => ({ ...result, forSearch: search })));
+
+  // Sharing with Sync Community from here first asks for the Community group, like the Share with Sync Community box: nothing is saved until a group is picked and Share pressed. Only the owner can pick a group (the server allows no one else to move a library between groups); an admin sharing someone else's library keeps its group.
+  const isOwner = sharing?.owner?.id !== undefined && sharing.owner.id === currentUser?.id;
+  const [pendingCommunity, setPendingCommunity] = useState(false);
+  const [groupChoice, setGroupChoice] = useState("");
+  const showsGroup = sharing?.access.canManage === true && isOwner && (pendingCommunity || sharing.visibility === "organization");
+  const community = useResource(showsGroup ? `community-groups:share:${projectId}` : null, listCommunityGroups);
 
   // A click anywhere outside the email field and its suggestions closes the suggestions; what was typed stays.
   useEffect(() => {
@@ -213,7 +223,27 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
       ? [{ value: "organization" as const, label: SYNC_COMMUNITY, description: "Everyone in the organization can find it in Community and open it. They can only view it and copy icons; to let someone edit, invite them above as an editor." }]
       : []),
   ];
-  const current = accessChoices.find((choice) => choice.value === sharing.visibility) ?? accessChoices[0]!;
+  // While a Community group is being picked, the dropdown already shows Sync Community.
+  const shownAccess: ProjectVisibility = pendingCommunity ? "organization" : sharing.visibility;
+  const current = accessChoices.find((choice) => choice.value === shownAccess) ?? accessChoices[0]!;
+  const ShownIcon = ACCESS_ICONS[shownAccess];
+  const communityGroups = community.loading || community.error ? null : (community.data ?? null);
+
+  async function shareWithCommunity() {
+    if (groupChoice === "") return;
+    const done = await run(async () => {
+      await updateProject(projectId, { visibility: "organization", groupId: groupIdOfChoice(groupChoice) });
+      return getSharing(projectId);
+    }, "Shared with Sync Community.");
+    if (done) setPendingCommunity(false);
+  }
+
+  function moveToGroup(choice: string) {
+    void run(async () => {
+      await updateProject(projectId, { groupId: groupIdOfChoice(choice) });
+      return getSharing(projectId);
+    }, "Community group changed.");
+  }
   const adding = picked.length > 0 || text.trim() !== "";
 
   return (
@@ -387,9 +417,15 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
           <div className="-ml-2 mt-1.5 flex flex-wrap items-center gap-1">
             <DropdownSelect
               label="Who can open this library"
-              value={sharing.visibility}
+              value={shownAccess}
               options={accessChoices.map(({ value, label }) => ({ value, label }))}
               onChange={(next) => {
+                if (next === "organization" && sharing.visibility !== "organization" && isOwner) {
+                  setGroupChoice("");
+                  setPendingCommunity(true);
+                  return;
+                }
+                setPendingCommunity(false);
                 if (next !== sharing.visibility) void run(() => updateSharing(projectId, { visibility: next as ProjectVisibility }), "General access changed.");
               }}
               triggerClassName={cn(PLAIN_TRIGGER, "h-9 font-medium")}
@@ -399,13 +435,13 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
               showSelectedCheck={false}
               renderOption={(option) => {
                 const Icon = ACCESS_ICONS[option.value as ProjectVisibility];
-                return <MenuOption label={option.label} icon={<Icon aria-hidden="true" className="h-4 w-4 shrink-0" />} chosen={option.value === sharing.visibility} />;
+                return <MenuOption label={option.label} icon={<Icon aria-hidden="true" className="h-4 w-4 shrink-0" />} chosen={option.value === shownAccess} />;
               }}
             >
-              <AccessIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <ShownIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
               {current.label}
             </DropdownSelect>
-            {sharing.visibility === "organization" && <OnlyViewLabel />}
+            {shownAccess === "organization" && <OnlyViewLabel />}
           </div>
         ) : (
           <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
@@ -417,6 +453,29 @@ export default function SharingPanel({ projectId, onChanged }: { projectId: stri
         <p id={`${inputId}-access-info`} className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           {current.description}
         </p>
+        {showsGroup && (
+          <div className="mt-3 space-y-2.5">
+            <CommunityGroupSelect
+              value={pendingCommunity ? groupChoice : choiceOfGroupId(sharing.groupId)}
+              onChange={(value) => (pendingCommunity ? setGroupChoice(value) : moveToGroup(value))}
+              groups={communityGroups}
+              loading={community.loading}
+              loadError={!community.loading && community.error !== null}
+              disabled={busy}
+              currentGroupId={pendingCommunity ? null : sharing.groupId}
+            />
+            {pendingCommunity && (
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setPendingCommunity(false)} disabled={busy}>
+                  Cancel
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => void shareWithCommunity()} disabled={groupChoice === ""} loading={busy}>
+                  Share
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {!canShare && (
           <p className="mt-2 text-xs text-muted-foreground">
             Only the owner and editors can add people to this library.

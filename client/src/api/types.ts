@@ -29,6 +29,8 @@ export type ProjectSharing = {
   visibility: ProjectVisibility;
   isArchived: boolean;
   organizationRole: ShareRole;
+  // The group the library is in; null for General.
+  groupId: string | null;
   // The owner's organization; null when the owner has none.
   organization: Organization | null;
   owner: Person | null;

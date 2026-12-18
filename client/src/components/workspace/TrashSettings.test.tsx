@@ -1,5 +1,5 @@
 // Tests for the Trash and Settings sections: listing, restoring (with notes about changes), deleting for good, emptying, editing, archiving and deleting a project, and the read-only views.
-import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -279,9 +279,9 @@ describe("Settings", () => {
 
   it("moves a Sync Community library to draft, and offers no draft for a private one", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1" }));
-    const { unmount } = setup(<SettingsTab />);
+    setup(<SettingsTab />);
     expect(screen.queryByRole("button", { name: "Move to Draft" })).not.toBeInTheDocument();
-    unmount();
+    cleanup();
     const fns = setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization" }) });
     await userEvent.click(screen.getByRole("button", { name: "Move to Draft" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { isArchived: true });

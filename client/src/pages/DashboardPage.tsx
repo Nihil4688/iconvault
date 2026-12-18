@@ -237,7 +237,10 @@ export default function DashboardPage() {
   );
   const navGroups = perCategory((category) => groupLibraries(libraries, category, groups, userId));
   const counts = perCategory((category) => libraries.filter((project) => inCategory(project, category, userId)).length);
-  const sections = CATEGORIES.filter((category) => tab === "all" || tab === category)
+  // "My projects" in Community: only your own Community libraries, as cards under the group each one is in.
+  const myProjectsView = tab === "community" && groupId === MY_PROJECTS;
+  const myProjectGroups = myProjectsView ? groupLibraries(myCommunityProjects(matching, userId).items, "community", groups, userId) : [];
+  const sections = CATEGORIES.filter((category) => !myProjectsView && (tab === "all" || tab === category))
     .map((category) => ({
       category,
       groups: [
@@ -357,7 +360,7 @@ export default function DashboardPage() {
   }
 
   function renderEmpty() {
-    if (sections.length > 0) return null;
+    if (sections.length > 0 || myProjectsView) return null;
     if (filtered) {
       // Icons may still be found, or were found: then this is not the whole answer.
       if (query.length >= 2 && (iconQuery !== query || iconResults.loading || (iconResults.data?.total ?? 0) > 0)) return null;
@@ -409,7 +412,7 @@ export default function DashboardPage() {
           <div className="mr-auto min-w-0">
             {groupTitle && <p className="text-xs font-medium leading-tight text-primary">{heading.title}</p>}
             <h1 className="truncate text-xl font-bold leading-tight tracking-[-0.02em]">{groupTitle ?? heading.title}</h1>
-            <p className="text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
+            <p className="text-[13px] leading-snug text-muted-foreground">{myProjectsView ? "Your libraries in Sync Community, and the group each one is in." : groupTitle ? heading.groupText : heading.text}</p>
           </div>
           <div className="relative min-w-45 flex-[1_1_280px] sm:flex-[0_1_280px]">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -483,6 +486,14 @@ export default function DashboardPage() {
                     </button>
                   </p>
                 )}
+                {myProjectsView &&
+                  (myProjectGroups.length > 0 ? (
+                    myProjectGroups.map((entry) => renderGroup("community", entry))
+                  ) : (
+                    <p role="status" className="rounded-xl border border-dashed border-input px-6 py-14 text-center text-sm text-muted-foreground">
+                      {filtered ? "Nothing matches that search. Try another name." : "You have no libraries in Sync Community yet."}
+                    </p>
+                  ))}
                 {renderEmpty()}
                 {sections.map(({ category, groups: entries }) => {
                   const { title, text, Icon } = SECTIONS[category];

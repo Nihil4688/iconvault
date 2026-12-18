@@ -40,6 +40,8 @@ export async function getSharing(project: ProjectDocument, actor: SignedInActor)
     visibility: project.visibility,
     isArchived: project.isArchived,
     organizationRole: project.organizationRole,
+    // The group the library is in (null: General), so the Share box can show and change its Community group.
+    groupId: project.groupId ? String(project.groupId) : null,
     // The owner's organization: the one "organization" access would open the project to. Null when the owner has none.
     organization: organization ? { id: String(organization._id), name: organizationName(organization) } : null,
     owner: owner ? { ...toPerson(owner), ...(full ? {} : { email: "" }) } : null,

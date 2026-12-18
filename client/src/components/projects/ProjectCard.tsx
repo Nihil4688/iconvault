@@ -1,25 +1,17 @@
 // One library on the home screen: its type, a Share button and the actions menu, five of its icons, its name with the icon count and last change, and a last line that depends on where the card is. In My libraries that line says who can open it, in Shared and Community who created it. Publish / Move to Draft is in the actions menu. The whole card opens the library (a stretched link on the name), and the controls sit above it.
-import { Archive, ArchiveRestore, Copy, Lock, Pencil, Share2, Trash2, Users } from "lucide-react";
+import { Lock, Share2, Users } from "lucide-react";
 import { useEffect, useRef, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import type { ProjectSummary } from "../../api/types";
 import aiIconUrl from "../../assets/ai-icon.svg";
 import { cn } from "../../lib/cn";
 import { formatRelative, pluralize } from "../../lib/format";
-import { isCommunity, type LibraryCategory } from "../../lib/libraries";
-import ActionMenu, { type MenuAction } from "../ui/ActionMenu";
+import type { LibraryCategory } from "../../lib/libraries";
+import ActionMenu from "../ui/ActionMenu";
+import { libraryActions, type ProjectCardActions } from "./libraryActions";
 import HighlightText from "../ui/HighlightText";
 import SvgPreview from "../ui/SvgPreview";
 import { PurposeBadge } from "./ProjectBadges";
-
-export type ProjectCardActions = {
-  onEdit: (project: ProjectSummary) => void;
-  onDuplicate: (project: ProjectSummary) => void;
-  onShare: (project: ProjectSummary) => void;
-  onToggleArchive: (project: ProjectSummary) => void;
-  onToggleVisibility: (project: ProjectSummary) => void;
-  onDelete: (project: ProjectSummary) => void;
-};
 
 // `category` is the part of the screen the card is in. `highlight` marks the search text in the name. `dragHandle` makes the card something you can drag into a group (your own libraries); `dragging` dims it while it is being dragged. `fresh` marks a library just created: the card scrolls into view with a ring around it.
 type ProjectCardProps = ProjectCardActions & {
@@ -48,30 +40,7 @@ export default function ProjectCard({ project, category, currentUserId, highligh
     if (fresh) cardRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [fresh]);
 
-  const actions: MenuAction[] = [{ label: "Duplicate", icon: <Copy aria-hidden="true" className="h-4 w-4" />, onSelect: () => onDuplicate(project) }];
-  // The owner manages their own libraries; admins manage everyone's, so they get this on every card.
-  if (project.access.canManage) {
-    actions.unshift({ label: "Edit Details", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => onEdit(project) });
-    // Who can open a draft is changed once it is published.
-    if (!project.isArchived) {
-      actions.push(
-        project.visibility !== "private"
-          ? { label: "Make Private", icon: <Lock aria-hidden="true" className="h-4 w-4" />, onSelect: () => onToggleVisibility(project) }
-          : { label: "Share with Sync Community", icon: <Users aria-hidden="true" className="h-4 w-4" />, onSelect: () => onToggleVisibility(project) },
-      );
-    }
-    // Draft is for Community only: "Edit" takes a library out of Sync Community while it is changed, "Publish" puts it back. A private library is only seen by its owner, so it has neither.
-    if (isCommunity(project)) {
-      actions.push(
-        project.isArchived
-          ? { label: "Publish", icon: <ArchiveRestore aria-hidden="true" className="h-4 w-4" />, onSelect: () => onToggleArchive(project) }
-          : { label: "Edit in Draft", icon: <Archive aria-hidden="true" className="h-4 w-4" />, onSelect: () => onToggleArchive(project) },
-      );
-    }
-    actions.push(
-      { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, onSelect: () => onDelete(project), destructive: true },
-    );
-  }
+  const actions = libraryActions(project, { onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete });
 
   return (
     <li
@@ -141,13 +110,8 @@ export default function ProjectCard({ project, category, currentUserId, highligh
             <span className="truncate">{access.text}</span>
           </p>
         ) : (
-          <p className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span aria-hidden="true" className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-[10px] font-semibold text-foreground dark:bg-zinc-700">
-              {creator.charAt(0).toUpperCase()}
-            </span>
-            <span className="truncate">
-              Created by <span className="font-medium text-foreground">{creator}</span>
-            </span>
+          <p className="min-w-0 flex-1 truncate">
+            Created by <span className="font-medium text-foreground">{creator}</span>
           </p>
         )}
       </div>
