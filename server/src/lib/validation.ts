@@ -20,7 +20,10 @@ export const codepointSchema = z
 const nullableId = objectId.nullable();
 
 export const PURPOSES = ["sprite", "font"] as const;
-export const VISIBILITIES = ["public", "private"] as const;
+// General access choices: "Only people invited" (private) or Sync Community (the owner's organization, view only).
+export const VISIBILITIES = ["organization", "private"] as const;
+export const GENERAL_ACCESS = VISIBILITIES;
+export const SHARE_ROLES = ["viewer", "editor"] as const;
 export const DUPLICATE_STRATEGIES = ["rename", "replace", "skip"] as const;
 
 export const createProjectSchema = z
@@ -32,11 +35,26 @@ export const createProjectSchema = z
     purpose: z.enum(PURPOSES).default("sprite"),
     visibility: z.enum(VISIBILITIES).default("private"),
     groupId: nullableId.optional(),
+    // true starts the project as a draft.
+    isArchived: z.boolean().optional(),
   })
   .strict();
 
 export const createProjectGroupSchema = z.object({ name: projectGroupName }).strict();
 export const updateProjectGroupSchema = z.object({ name: projectGroupName }).strict();
+// The user's own groups in the order they want them, first to last.
+export const reorderProjectGroupsSchema = z.object({ groupIds: z.array(objectId).max(500) }).strict();
+
+// A font library's Unicode starting point, changed from Settings (this renumbers the icons).
+export const startCodepointSchema = z
+  .object({
+    startCodepoint: z
+      .string()
+      .trim()
+      .transform((value) => value.toUpperCase())
+      .pipe(z.string().regex(/^[0-9A-F]{4}$/, "use 4 hex digits, for example E001")),
+  })
+  .strict();
 
 // Purpose is deliberately absent: it cannot change after creation.
 export const updateProjectSchema = z
@@ -45,7 +63,7 @@ export const updateProjectSchema = z
     description,
     prefix,
     color,
-    visibility: z.enum(VISIBILITIES),
+    visibility: z.enum(GENERAL_ACCESS),
     isArchived: z.boolean(),
     groupId: nullableId,
     // The sidebar's name for icons in no folder; empty goes back to "Uncategorized".
@@ -54,6 +72,32 @@ export const updateProjectSchema = z
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, "provide at least one field to change");
+
+const shareRole = z.enum(SHARE_ROLES);
+// People are chosen from the member list (userId) or typed in full (email).
+export const addPeopleSchema = z
+  .object({
+    people: z.array(z.union([z.object({ userId: objectId }).strict(), z.object({ email: z.string().trim().toLowerCase().email("must be a full email address").max(320) }).strict()])).min(1).max(50),
+    role: shareRole.default("viewer"),
+  })
+  .strict();
+export const updateShareSchema = z.object({ role: shareRole }).strict();
+export const updateSharingSchema = z
+  // Sync Community is view only, so "viewer" is the only organization role accepted.
+  .object({ visibility: z.enum(GENERAL_ACCESS), organizationRole: z.literal("viewer", { error: "Sync Community is view only." }) })
+  .partial()
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, "provide at least one field to change");
+// A small JPEG or PNG as a data URL. The first bytes are checked too, so nothing else can be stored under an image's name.
+export const pictureSchema = z
+  .object({
+    picture: z
+      .string()
+      .max(40_000, "must be a small image (30 KB at most)")
+      .regex(/^data:image\/(?:jpeg;base64,\/9j\/|png;base64,iVBORw0KGgo)[A-Za-z0-9+/]+={0,2}$/, "must be a JPEG or PNG image"),
+  })
+  .strict();
+export const listMembersQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
 
 export const createFolderSchema = z
   .object({
@@ -98,7 +142,7 @@ export type UpdateIconInput = z.infer<typeof updateIconSchema>;
 
 // Query string of the project list. Values arrive as strings, so numbers are coerced.
 export const listProjectsQuerySchema = z.object({
-  scope: z.enum(["all", "mine", "public"]).default("all"),
+  scope: z.enum(["all", "mine", "public", "shared"]).default("all"),
   status: z.enum(["active", "archived", "all"]).default("active"),
   purpose: z.enum(["all", ...PURPOSES]).default("all"),
   // Only the projects of this owner (the admin screens use it to show one user's projects).
@@ -119,6 +163,13 @@ const textBool = z.enum(["true", "false"]).transform((value) => value === "true"
 const flexibleBool = z.union([z.boolean(), textBool]);
 
 export const iconIdsSchema = z.object({ iconIds }).strict();
+
+// The names of files about to be uploaded (or pasted), to find the ones the library already has.
+export const existingIconsSchema = z
+  .object({
+    names: z.array(z.string().min(1).max(300)).min(1).max(5000),
+  })
+  .strict();
 
 export const pasteIconSchema = z
   .object({

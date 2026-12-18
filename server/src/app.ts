@@ -7,6 +7,8 @@ import projectRouter from "./routes/projectRoutes.js";
 import folderRouter from "./routes/folderRoutes.js";
 import iconRouter from "./routes/iconRoutes.js";
 import adminRouter from "./routes/adminRoutes.js";
+import memberRouter from "./routes/memberRoutes.js";
+import sharingRouter from "./routes/sharingRoutes.js";
 import tokenRouter from "./routes/tokenRoutes.js";
 import mcpRouter from "./routes/mcpRoutes.js";
 import { errorHandler } from "./lib/errors.js";
@@ -47,6 +49,8 @@ export function createApp(options: AppOptions = {}): Express {
   app.use("/api/auth", authRouter);
   app.use("/api/auth/me", meRouter);
   app.use("/api/projects", projectRouter);
+  app.use("/api/projects", sharingRouter);
+  app.use("/api/members", memberRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/tokens", tokenRouter);
   app.use("/mcp", mcpRouter);

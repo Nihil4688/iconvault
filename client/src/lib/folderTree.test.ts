@@ -31,8 +31,8 @@ describe("folder tree", () => {
 
   it("builds a readable path", () => {
     expect(folderPath(folders, "left")).toBe("UI / Arrows / Left");
-    expect(folderPath(folders, null)).toBe("Project root");
-    expect(folderPath(folders, "missing")).toBe("Project root");
+    expect(folderPath(folders, null)).toBe("Library root");
+    expect(folderPath(folders, "missing")).toBe("Library root");
   });
 
   it("survives a cycle in the data when building a path", () => {

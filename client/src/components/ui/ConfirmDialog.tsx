@@ -11,11 +11,13 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   destructive?: boolean;
   size?: "sm" | "md" | "lg";
+  // Keeps the confirm button off, for example until a required choice is made.
+  confirmDisabled?: boolean;
   onConfirm: () => Promise<void> | void;
   onClose: () => void;
 };
 
-export default function ConfirmDialog({ open, title, message, confirmLabel, destructive = false, size = "sm", onConfirm, onClose }: ConfirmDialogProps) {
+export default function ConfirmDialog({ open, title, message, confirmLabel, destructive = false, size = "sm", confirmDisabled = false, onConfirm, onClose }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +52,7 @@ export default function ConfirmDialog({ open, title, message, confirmLabel, dest
           <Button variant="secondary" onClick={close} disabled={busy}>
             Cancel
           </Button>
-          <Button variant={destructive ? "destructive" : "primary"} onClick={confirm} loading={busy}>
+          <Button variant={destructive ? "destructive" : "primary"} onClick={confirm} loading={busy} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </>

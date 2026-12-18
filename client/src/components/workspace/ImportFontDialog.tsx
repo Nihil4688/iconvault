@@ -22,7 +22,7 @@ type ImportFontDialogProps = {
 
 export default function ImportFontDialog({ open, onClose, ...rest }: ImportFontDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Import a Font" description="Turn the glyphs of an existing icon font into icons in this project." size="lg">
+    <Dialog open={open} onClose={onClose} title="Import a Font" description="Turn the glyphs of an existing icon font into icons in this library." size="lg">
       <ImportFontForm onClose={onClose} {...rest} />
     </Dialog>
   );
@@ -175,7 +175,7 @@ export function ImportFontForm({ projectId, folders, defaultFolderId, onClose, o
 
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label="Folder" value={folderId} onChange={(event) => setFolderId(event.target.value)}>
-          <option value="">Uncategorized (Project Root)</option>
+          <option value="">Uncategorized (Library Root)</option>
           {folderOptions.map((folder) => (
             <option key={folder.id} value={folder.id}>
               {`${"  ".repeat(folder.depth)}${folder.name}`}

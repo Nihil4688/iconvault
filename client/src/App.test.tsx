@@ -27,10 +27,10 @@ const auth: MockAuth = {
 };
 
 vi.mock("./context/AuthContext", () => ({ useAuth: () => auth }));
-vi.mock("./pages/DashboardPage", () => ({ default: () => <main id="main"><h1>Your projects</h1></main> }));
+vi.mock("./pages/DashboardPage", () => ({ default: () => <main id="main"><h1>Your libraries</h1></main> }));
 vi.mock("./pages/AdminPage", () => ({ default: () => <main id="main"><h1>Administration screen</h1></main> }));
 vi.mock("./pages/AccountTokensPage", () => ({ default: () => <main id="main"><h1>API tokens screen</h1></main> }));
-vi.mock("./pages/ProjectPage", () => ({ default: () => <main id="main"><h1>Project workspace</h1></main> }));
+vi.mock("./pages/ProjectPage", () => ({ default: () => <main id="main"><h1>Library workspace</h1></main> }));
 vi.mock("./lib/navigation", () => ({ reloadPage: vi.fn() }));
 
 const user = (over: Partial<CurrentUser> = {}): CurrentUser => ({
@@ -187,14 +187,14 @@ describe("signed in", () => {
 
   it("shows the dashboard, not the landing page or the classic compiler", () => {
     renderApp();
-    expect(screen.getByRole("heading", { level: 1, name: "Your projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Your libraries" })).toBeInTheDocument();
     expect(screen.getByTestId("current-path")).toHaveTextContent("/dashboard");
     expect(screen.getByRole("link", { name: /skip to main content/i })).toHaveAttribute("href", "#main");
   });
 
   it("opens the dashboard directly at /dashboard", () => {
     renderApp("/dashboard");
-    expect(screen.getByRole("heading", { level: 1, name: "Your projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Your libraries" })).toBeInTheDocument();
     expect(screen.getByTestId("current-path")).toHaveTextContent("/dashboard");
   });
 
@@ -206,29 +206,29 @@ describe("signed in", () => {
 
   it("opens a project workspace at /projects/:id", () => {
     renderApp("/projects/p1/trash");
-    expect(screen.getByRole("heading", { level: 1, name: "Project workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Library workspace" })).toBeInTheDocument();
   });
 
-  it("shows the dashboard first when a user signs in from a project URL", () => {
+  it("shows the dashboard first when a user signs in from a library URL", () => {
     auth.currentUser = null;
     const app = renderApp("/projects/p1/trash");
-    expect(screen.queryByRole("heading", { level: 1, name: "Project workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Library workspace" })).not.toBeInTheDocument();
 
     auth.currentUser = user();
     app.rerender(appTree("/projects/p1/trash"));
 
-    expect(screen.getByRole("heading", { level: 1, name: "Your projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Your libraries" })).toBeInTheDocument();
     expect(reloadPage).toHaveBeenCalledOnce();
   });
 
   it("sends unknown addresses to the dashboard", () => {
     renderApp("/nope/at/all");
-    expect(screen.getByRole("heading", { level: 1, name: "Your projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Your libraries" })).toBeInTheDocument();
   });
 
   it("has no link to the retired classic compiler, and its address goes to the dashboard", () => {
     renderApp("/classic");
-    expect(screen.getByRole("heading", { level: 1, name: "Your projects" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Your libraries" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Classic compiler" })).not.toBeInTheDocument();
   });
 

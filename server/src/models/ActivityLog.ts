@@ -15,6 +15,8 @@ export const ACTIVITY_ACTIONS = [
   "copy",
   "import",
   "transfer",
+  "share",
+  "unshare",
 ] as const;
 
 export const ACTIVITY_ENTITY_TYPES = ["project", "icon", "folder"] as const;

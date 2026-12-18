@@ -14,6 +14,8 @@ export type GoogleIdTokenClaims = {
   email_verified: boolean;
   name?: string;
   picture?: string;
+  // The Google Workspace domain; absent for personal accounts.
+  hd?: string;
 };
 
 // Type guard to check if the payload has the required Google claims.
@@ -54,5 +56,6 @@ export async function verifyGoogleIdToken(
     email_verified: Boolean(payload.email_verified),
     ...(typeof payload.name === "string" ? { name: payload.name } : {}),
     ...(typeof payload.picture === "string" ? { picture: payload.picture } : {}),
+    ...(typeof payload.hd === "string" ? { hd: payload.hd } : {}),
   };
 }

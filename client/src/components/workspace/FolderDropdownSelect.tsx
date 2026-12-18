@@ -32,7 +32,7 @@ type FolderDropdownSelectProps = {
   disabled?: boolean;
 };
 
-export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Project Root)", rootValue, showRootOption = true, allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
+export default function FolderDropdownSelect({ value, folders, onChange, id, label, rootLabel = "Uncategorized (Library Root)", rootValue, showRootOption = true, allLabel, showCounts = false, error, disabled = false }: FolderDropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<CSSProperties | null>(null);

@@ -4,7 +4,8 @@ import { MongoBulkWriteError } from "mongodb";
 import { ConflictError, NotFoundError } from "../lib/errors.js";
 import { codepointSearchTerm } from "../lib/codepoint.js";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
-import { nameFromFileName, slugify } from "../lib/slug.js";
+import { visibleProjectsFilter } from "../lib/projectVisibility.js";
+import { duplicateDisplayName, nameFromFileName, normalizeLegacyDuplicateName, slugify } from "../lib/slug.js";
 import type { UpdateIconInput } from "../lib/validation.js";
 import Icon, { type IconDoc } from "../models/Icon.js";
 import IconVersion from "../models/IconVersion.js";
@@ -61,6 +62,20 @@ export function serializeIcon(icon: IconLike, withSvg = true) {
 
 export function normalizeTags(tags: readonly string[]): string[] {
   return [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag.length > 0))];
+}
+
+export async function migrateLegacyDuplicateIconNames(): Promise<number> {
+  const icons = await Icon.find({
+    name: /\s\(\d+\)$/,
+  }).select({ _id: 1, name: 1, slug: 1 }).lean();
+  let updated = 0;
+  for (const icon of icons) {
+    const name = normalizeLegacyDuplicateName(icon.name, icon.slug);
+    if (name === icon.name) continue;
+    await Icon.updateOne({ _id: icon._id, name: icon.name }, { $set: { name } });
+    updated += 1;
+  }
+  return updated;
 }
 
 function applyPrepared(icon: IconDocument, prepared: PreparedSvg, keepOriginalSize = false): void {
@@ -154,7 +169,7 @@ async function importPreparedSvg(projectId: Id, input: ImportInput, options: Imp
     if (existing) {
       const free = await freeSlug(projectId, baseSlug);
       slug = free.slug;
-      finalName = `${name.slice(0, 100 - ` (${free.n})`.length)} (${free.n})`;
+      finalName = duplicateDisplayName(name, free.n);
     }
 
     try {
@@ -275,8 +290,7 @@ async function tryBulkImportUpload(
           suffix = `-${n}`;
           slug = `${base.slice(0, 100 - suffix.length)}${suffix}`;
         }
-        const nameSuffix = ` (${n})`;
-        const name = `${entry.name.slice(0, 100 - nameSuffix.length)}${nameSuffix}`;
+        const name = duplicateDisplayName(entry.name, n);
         insertEntries.push({ entry, name, slug });
       }
     }
@@ -560,7 +574,7 @@ export async function restoreFromTrash(icon: IconDocument): Promise<{ icon: Icon
   if (slugTaken) {
     const free = await freeSlug(icon.projectId, icon.slug);
     icon.slug = free.slug;
-    icon.name = `${icon.name.slice(0, 100 - ` (${free.n})`.length)} (${free.n})`;
+    icon.name = duplicateDisplayName(icon.name, free.n);
     adjusted.push(`id changed to "${free.slug}" because the old one is in use`);
   }
   if (icon.codepoint) {
@@ -705,6 +719,24 @@ const SORTS: Record<ListIconsOptions["sort"], Record<string, 1 | -1>> = {
   deleted: { deletedAt: -1, _id: -1 },
 };
 
+// Which of these upload names would clash with an active icon (same slug, the rule the upload uses). Each clash is listed once, in the order the names came; `total` counts them all, `matches` holds at most `limit`.
+export async function findExistingIcons(projectId: Id, names: string[], limit = 200) {
+  const wanted = new Map<string, string>();
+  for (const name of names) {
+    const slug = slugify(nameFromFileName(name));
+    if (!wanted.has(slug)) wanted.set(slug, nameFromFileName(name));
+  }
+  const rows = await Icon.find({ projectId, deletedAt: null, slug: { $in: [...wanted.keys()] } })
+    .select({ name: 1, slug: 1, svg: 1, canBeColorized: 1, createdAt: 1, updatedAt: 1 })
+    .lean();
+  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  const clashes = [...wanted].flatMap(([slug, name]) => {
+    const row = bySlug.get(slug);
+    return row ? [{ name, icon: { id: String(row._id), name: row.name, slug: row.slug, svg: row.svg, canBeColorized: row.canBeColorized ?? true, createdAt: row.createdAt, updatedAt: row.updatedAt } }] : [];
+  });
+  return { total: clashes.length, matches: clashes.slice(0, limit) };
+}
+
 export async function listIcons(projectId: Id, options: ListIconsOptions) {
   const filter: QueryFilter<IconDoc> = { projectId, deletedAt: options.trash ? { $ne: null } : null };
 
@@ -745,8 +777,7 @@ export async function listIcons(projectId: Id, options: ListIconsOptions) {
 
 // Search across every project the actor may see (own and public, not archived; all for admins), active icons only.
 export async function searchIcons(actor: SignedInActor, q: string, page: number, limit: number) {
-  const mine = new mongoose.Types.ObjectId(actor.id);
-  const visible = actor.isAdmin ? { isArchived: false } : { isArchived: false, $or: [{ ownerId: mine }, { visibility: "public" as const }] };
+  const visible = { isArchived: false, ...visibleProjectsFilter(actor) };
   const projects = await Project.find(visible).select({ name: 1, prefix: 1, color: 1, visibility: 1, purpose: 1 }).lean();
   const byId = new Map(projects.map((p) => [String(p._id), p]));
   const pattern = new RegExp(escapeRegExp(q), "i");

@@ -19,6 +19,12 @@ const projectGroupSchema = new Schema(
       required: true,
       lowercase: true,
     },
+    // Where the owner put it when they arranged their groups (0 first). Null until then: those come first, newest first, as before.
+    position: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
   },
   {
     timestamps: true,

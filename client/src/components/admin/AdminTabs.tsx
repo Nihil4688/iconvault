@@ -15,7 +15,7 @@ export default function AdminTabs() {
         Users
       </NavLink>
       <NavLink to="/admin/projects" className={linkClass}>
-        Projects
+        Libraries
       </NavLink>
     </nav>
   );

@@ -1,6 +1,7 @@
 // Icons API: upload and paste, list and search, edit, versions, trash, batch actions, copy between projects and downloads.
 import { http } from "./http";
 import type {
+  ExistingIcons,
   BatchOptimizeResult,
   BatchResult,
   BatchRestoreResult,
@@ -45,6 +46,12 @@ export async function uploadIcons(projectId: string, files: File[], options: Upl
   form.append("tags", JSON.stringify(options.tags ?? []));
   if (options.codepoints) form.append("codepoints", JSON.stringify(options.codepoints));
   const { data } = await http.post<UploadSummary>(`${project(projectId)}/icons/upload`, form);
+  return data;
+}
+
+// Which of these file or icon names the library already has (the same name rule the upload uses).
+export async function findExistingIcons(projectId: string, names: string[]): Promise<ExistingIcons> {
+  const { data } = await http.post<ExistingIcons>(`${project(projectId)}/icons/existing`, { names });
   return data;
 }
 

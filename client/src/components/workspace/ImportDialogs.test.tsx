@@ -101,7 +101,7 @@ describe("importing a sprite", () => {
     expect(fns.onImported).not.toHaveBeenCalled();
   });
 
-  it("round trips: a sprite built from this project imports back without doubling the prefix", async () => {
+  it("round trips: a sprite built from this library imports back without doubling the prefix", async () => {
     vi.mocked(iconsApi.uploadIcons).mockResolvedValue(summary());
     const { dialog } = await open();
     await within(dialog).findByText(/holds 2 symbols/);
@@ -174,11 +174,11 @@ describe("importing a font", () => {
   });
 
   it("keeps the dialog open with the reason when the import itself fails", async () => {
-    importFont.mockResolvedValueOnce(dry()).mockRejectedValueOnce(new ApiError("You can only change projects you own.", 403));
+    importFont.mockResolvedValueOnce(dry()).mockRejectedValueOnce(new ApiError("You can only change libraries you own.", 403));
     const { dialog, fns } = await open();
     await within(dialog).findByText(/has 40 glyphs/);
     await userEvent.click(within(dialog).getByRole("button", { name: "Import 12 icons" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("only change projects you own");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("only change libraries you own");
     expect(fns.onImported).not.toHaveBeenCalled();
   });
 

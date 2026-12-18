@@ -57,7 +57,7 @@ export default function TrashTab() {
     }, "Could not restore the icons.");
 
   if (!canEdit) {
-    return <p className="mx-auto max-w-5xl rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Only the owner can see this project’s trash.</p>;
+    return <p className="mx-auto max-w-5xl rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Only the owner can see this library’s trash.</p>;
   }
 
   return (
@@ -67,7 +67,7 @@ export default function TrashTab() {
         <h2 id="trash-heading" className="text-lg font-bold">
           Trash
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">Icons in the trash are hidden from the project but can be brought back until you delete them for good.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Icons in the trash are hidden from the library but can be brought back until you delete them for good.</p>
       </header>
 
       {trash.error && !trash.data ? (

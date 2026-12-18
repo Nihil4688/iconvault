@@ -224,7 +224,7 @@ describe("RadioCardGroup", () => {
 describe("ConfirmDialog", () => {
   function Confirm({ onConfirm }: { onConfirm: () => Promise<void> | void }) {
     const [open, setOpen] = useState(true);
-    return <>{open ? <ConfirmDialog open title="Delete project?" message="This cannot be undone." confirmLabel="Delete" destructive onConfirm={onConfirm} onClose={() => setOpen(false)} /> : <p>closed</p>}</>;
+    return <>{open ? <ConfirmDialog open title="Delete library?" message="This cannot be undone." confirmLabel="Delete" destructive onConfirm={onConfirm} onClose={() => setOpen(false)} /> : <p>closed</p>}</>;
   }
 
   it("runs the action and closes", async () => {
@@ -240,14 +240,14 @@ describe("ConfirmDialog", () => {
     render(
       <ConfirmDialog
         open
-        title="Delete project?"
+        title="Delete library?"
         message={
           <>
-            <p>Are you sure you want to delete this project?</p>
+            <p>Are you sure you want to delete this library?</p>
             <p>This will permanently remove:</p>
             <ul>
               <li>18 icons and all associated folders</li>
-              <li>Complete project history</li>
+              <li>Complete library history</li>
             </ul>
             <p>This action cannot be undone.</p>
           </>
@@ -259,7 +259,7 @@ describe("ConfirmDialog", () => {
       />,
     );
 
-    expect(screen.getByText("Are you sure you want to delete this project?").tagName).toBe("P");
+    expect(screen.getByText("Are you sure you want to delete this library?").tagName).toBe("P");
     expect(screen.getByRole("list").closest("p")).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });

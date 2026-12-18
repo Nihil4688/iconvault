@@ -48,7 +48,7 @@ describe("sprite build history (HTTP, throwaway database)", { skip: hasDatabase 
   });
 
   it("only lets editors send and delete, while viewers of a public project can list and download", async () => {
-    const p = await makeProject("public");
+    const p = await makeProject("organization");
     assert.equal((await send(other.token, p.id, zipOf("x"))).status, 403);
     await send(owner.token, p.id, zipOf("kept"));
     const list = await builds(other.token, p.id);

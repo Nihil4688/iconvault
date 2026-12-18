@@ -2,7 +2,7 @@ import { useContext, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DialogFooterContext } from "./DialogFooterContext";
 
-export const DIALOG_FOOTER_CLASS = "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-5 py-3";
+export const DIALOG_FOOTER_CLASS = "flex shrink-0 flex-wrap items-center justify-end gap-2 bg-card px-6 pb-6 pt-1";
 
 export default function DialogFooter({ children }: { children: ReactNode }) {
   const contextValue = useContext(DialogFooterContext);

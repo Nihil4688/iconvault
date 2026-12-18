@@ -1,5 +1,5 @@
 // Tests for the Trash and Settings sections: listing, restoring (with notes about changes), deleting for good, emptying, editing, archiving and deleting a project, and the read-only views.
-import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,8 +34,8 @@ function setup(node: React.ReactNode, over: Partial<WorkspaceContextValue> = {})
     { path: "/", element: <p>Dashboard</p> },
     { path: "/projects/p1/x", element: <WorkspaceContext.Provider value={value}>{node}</WorkspaceContext.Provider> },
   ], { initialEntries: ["/projects/p1/x"] });
-  render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
-  return { ...fns, selection };
+  const rendered = render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
+  return { ...fns, selection, unmount: rendered.unmount };
 }
 
 beforeEach(() => {
@@ -140,13 +140,13 @@ describe("Trash", () => {
 
   it("is for editors only and asks the server for nothing otherwise", async () => {
     setup(<TrashTab />, { project: makeDetail({ id: "p1", access: READ_ONLY }) });
-    expect(await screen.findByText("Only the owner can see this project’s trash.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the owner can see this library’s trash.")).toBeInTheDocument();
     expect(listIcons).not.toHaveBeenCalled();
   });
 });
 
 describe("Settings", () => {
-  it("moves an owned project to and from a project group", async () => {
+  it("moves an owned library to and from a library group", async () => {
     vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([
       { id: "g1", name: "Design", projectCount: 1, canManage: true },
       { id: "g2", name: "Research", projectCount: 0, canManage: true },
@@ -155,7 +155,7 @@ describe("Settings", () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", groupId: "g1" }));
     const fns = setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
 
-    const groupSelect = await screen.findByLabelText("Project group");
+    const groupSelect = await screen.findByLabelText("Library group");
     expect(within(groupSelect).queryByRole("option", { name: "Shared public group" })).not.toBeInTheDocument();
     await userEvent.selectOptions(groupSelect, "g1");
     await userEvent.click(screen.getByRole("button", { name: "Save Settings" }));
@@ -163,19 +163,19 @@ describe("Settings", () => {
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ groupId: "g1" }));
     expect(fns.refreshProject).toHaveBeenCalled();
 
-    await userEvent.selectOptions(screen.getByLabelText("Project group"), "");
+    await userEvent.selectOptions(screen.getByLabelText("Library group"), "");
     await userEvent.click(screen.getByRole("button", { name: "Save Settings" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ groupId: null }));
   });
 
-  it("shows the project's settings in a form, with the type fixed and the owner named", () => {
-    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", prefix: "fth", description: "Line icons", purpose: "font", visibility: "public", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
-    expect(screen.getByRole("heading", { name: "Project settings" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Project name")).toHaveValue("Feather");
+  it("shows the library's settings in a form, with the type fixed and the owner named", () => {
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", prefix: "fth", description: "Line icons", purpose: "font", visibility: "organization", owner: { id: "u1", displayName: "Ada Lovelace", email: "ada@example.com" } }) });
+    expect(screen.getByRole("heading", { name: "Library settings" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Library name")).toHaveValue("Feather");
     expect(screen.getByLabelText("Description")).toHaveValue("Line icons");
     expect(screen.getByLabelText(/CSS \/ symbol prefix/)).toHaveValue("fth");
-    expect(screen.getByRole("radio", { name: /Public project/ })).toBeChecked();
-    expect(screen.getByText("Icon font project")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Public library/ })).toBeChecked();
+    expect(screen.getByText("Icon font library")).toBeInTheDocument();
     expect(screen.getByText(/Permanent \(cannot be changed\)/)).toBeInTheDocument();
     expect(screen.getByText(/Ada Lovelace \(ada@example.com\)/)).toBeInTheDocument();
   });
@@ -185,27 +185,27 @@ describe("Settings", () => {
     const save = screen.getByRole("button", { name: "Save settings" });
     expect(save).toBeDisabled();
     expect(save.className).toContain("bg-primary");
-    expect(save.compareDocumentPosition(screen.getByLabelText("Project name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await userEvent.type(screen.getByLabelText("Project name"), "!");
+    expect(save.compareDocumentPosition(screen.getByLabelText("Library name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Library name"), "!");
     expect(save).toBeEnabled();
   });
 
-  it("saves the changed settings and refreshes the project", async () => {
+  it("saves the changed settings and refreshes the library", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather 2" }));
     const fns = setup(<SettingsTab />);
-    const name = screen.getByLabelText("Project name");
+    const name = screen.getByLabelText("Library name");
     await userEvent.clear(name);
     await userEvent.type(name, "Feather 2");
-    await userEvent.click(screen.getByRole("radio", { name: /Public project/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Public library/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Feather 2", visibility: "public" })));
+    await waitFor(() => expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Feather 2", visibility: "organization" })));
     expect(await screen.findByText("Saved “Feather 2”.")).toBeInTheDocument();
     expect(fns.refreshProject).toHaveBeenCalled();
   });
 
   it("checks the name and prefix before saving", async () => {
     setup(<SettingsTab />);
-    await userEvent.clear(screen.getByLabelText("Project name"));
+    await userEvent.clear(screen.getByLabelText("Library name"));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await screen.findByText("Enter a name.")).toBeInTheDocument();
     expect(projectsApi.updateProject).not.toHaveBeenCalled();
@@ -214,21 +214,21 @@ describe("Settings", () => {
   it("shows the reason when saving fails", async () => {
     vi.mocked(projectsApi.updateProject).mockRejectedValue(new ApiError("Could not save.", 500));
     setup(<SettingsTab />);
-    await userEvent.type(screen.getByLabelText("Project name"), "!");
+    await userEvent.type(screen.getByLabelText("Library name"), "!");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
   });
 
   it("asks before leaving settings with unsaved changes and lets the user stay or discard", async () => {
     setup(<><SettingsTab /><Link to="/">Leave Settings</Link></>);
-    await userEvent.type(screen.getByLabelText("Project Name"), "!");
+    await userEvent.type(screen.getByLabelText("Library Name"), "!");
 
     await userEvent.click(screen.getByRole("link", { name: "Leave Settings" }));
     expect(await screen.findByRole("dialog", { name: "Unsaved changes" })).toBeInTheDocument();
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Stay" }));
     expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Project Name")).toHaveValue("Feather!");
+    expect(screen.getByLabelText("Library Name")).toHaveValue("Feather!");
 
     await userEvent.click(screen.getByRole("link", { name: "Leave Settings" }));
     await userEvent.click(await screen.findByRole("button", { name: "Discard Changes" }));
@@ -249,7 +249,7 @@ describe("Settings", () => {
   it("saves changes before continuing to another route when requested", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather!" }));
     setup(<><SettingsTab /><Link to="/">Leave Settings</Link></>);
-    await userEvent.type(screen.getByLabelText("Project Name"), "!");
+    await userEvent.type(screen.getByLabelText("Library Name"), "!");
     await userEvent.click(screen.getByRole("link", { name: "Leave Settings" }));
     await userEvent.click(await screen.findByRole("button", { name: "Save Changes" }));
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe("Settings", () => {
   it("keeps navigation blocked when saving changes fails", async () => {
     vi.mocked(projectsApi.updateProject).mockRejectedValue(new ApiError("Could not save.", 500));
     setup(<><SettingsTab /><Link to="/">Leave Settings</Link></>);
-    await userEvent.type(screen.getByLabelText("Project Name"), "!");
+    await userEvent.type(screen.getByLabelText("Library Name"), "!");
     await userEvent.click(screen.getByRole("link", { name: "Leave Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
@@ -269,7 +269,7 @@ describe("Settings", () => {
 
   it("warns before the browser unloads while settings are dirty", async () => {
     setup(<SettingsTab />);
-    await userEvent.type(screen.getByLabelText("Project Name"), "!");
+    await userEvent.type(screen.getByLabelText("Library Name"), "!");
     const event = new Event("beforeunload", { cancelable: true });
 
     window.dispatchEvent(event);
@@ -277,36 +277,39 @@ describe("Settings", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("marks a project as a draft", async () => {
+  it("moves a Sync Community library to draft, and offers no draft for a private one", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1" }));
-    const fns = setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Mark as draft" }));
+    setup(<SettingsTab />);
+    expect(screen.queryByRole("button", { name: "Move to Draft" })).not.toBeInTheDocument();
+    cleanup();
+    const fns = setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Move to Draft" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { isArchived: true });
-    expect(await screen.findByText("Marked “Feather” as draft.")).toBeInTheDocument();
+    expect(await screen.findByText("Moved “Feather” to draft.")).toBeInTheDocument();
     expect(fns.refreshProject).toHaveBeenCalled();
   });
 
-  it("offers to mark a draft as active", async () => {
+  it("publishes a draft", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(makeDetail({ id: "p1" }));
-    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", isArchived: true }) });
-    await userEvent.click(screen.getByRole("button", { name: "Mark as active" }));
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization", isArchived: true }) });
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { isArchived: false });
   });
 
   it("reports a failed change to draft", async () => {
     vi.mocked(projectsApi.updateProject).mockRejectedValue(new ApiError("Nope.", 403));
-    setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Mark as draft" }));
+    setup(<SettingsTab />, { project: makeDetail({ id: "p1", name: "Feather", visibility: "organization" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Move to Draft" }));
     expect(await screen.findByText("Nope.")).toBeInTheDocument();
   });
 
   it("asks before deleting, then returns to the dashboard", async () => {
     vi.mocked(projectsApi.deleteProject).mockResolvedValue({ deletedIcons: 3, deletedFolders: 0 });
     setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Delete project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete library" }));
     const dialog = screen.getByRole("dialog", { name: "Delete “Feather”?" });
     expect(projectsApi.deleteProject).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete library" }));
     expect(projectsApi.deleteProject).toHaveBeenCalledWith("p1");
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
   });
@@ -314,25 +317,25 @@ describe("Settings", () => {
   it("keeps the dialog open and shows why when deleting fails", async () => {
     vi.mocked(projectsApi.deleteProject).mockRejectedValue(new ApiError("Could not delete.", 500));
     setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Delete project" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete library" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete library" }));
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Could not delete.");
   });
 
-  it("exports the project as a ZIP for anyone who can see it", async () => {
+  it("exports the library as a ZIP for anyone who can see it", async () => {
     const blob = new Blob(["z"]);
     vi.mocked(projectsApi.exportProject).mockResolvedValue({ blob, filename: "feather-export.zip" });
     setup(<SettingsTab />, { project: makeDetail({ id: "p1", access: READ_ONLY }) });
-    await userEvent.click(screen.getByRole("button", { name: "Export project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export library" }));
     expect(projectsApi.exportProject).toHaveBeenCalledWith("p1");
     await waitFor(() => expect(zip.triggerBrowserDownload).toHaveBeenCalledWith(blob, "feather-export.zip"));
   });
 
   it("reports a failed export", async () => {
-    vi.mocked(projectsApi.exportProject).mockRejectedValue(new ApiError("Project not found.", 404));
+    vi.mocked(projectsApi.exportProject).mockRejectedValue(new ApiError("Library not found.", 404));
     setup(<SettingsTab />);
-    await userEvent.click(screen.getByRole("button", { name: "Export project" }));
-    expect(await screen.findByText("Project not found.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Export library" }));
+    expect(await screen.findByText("Library not found.")).toBeInTheDocument();
   });
 
   it("offers ownership transfer to admins only", async () => {
@@ -350,7 +353,7 @@ describe("Settings", () => {
   it("is read-only for viewers", () => {
     setup(<SettingsTab />, { project: makeDetail({ id: "p1", access: READ_ONLY }) });
     expect(screen.getByText("Only the owner can change these settings.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Project name")).toBeDisabled();
-    for (const name of ["Save settings", "Mark as draft", "Delete project"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Library name")).toBeDisabled();
+    for (const name of ["Save settings", "Mark as draft", "Delete library"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 });

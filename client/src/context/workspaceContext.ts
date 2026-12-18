@@ -30,6 +30,6 @@ export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null
 
 export function useWorkspace(): WorkspaceContextValue {
   const ctx = useContext(WorkspaceContext);
-  if (!ctx) throw new Error("useWorkspace must be used within a project page");
+  if (!ctx) throw new Error("useWorkspace must be used within a library page");
   return ctx;
 }

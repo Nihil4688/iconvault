@@ -29,7 +29,7 @@ describe("uncategorized icons (HTTP, throwaway database)", { skip: hasDatabase ?
   });
 
   it("refuses names over 40 characters and renaming by someone who does not own the project", async () => {
-    const p = await project("Limits", "public");
+    const p = await project("Limits", "organization");
     assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { uncategorizedName: "x".repeat(41) })).status, 400);
     assert.equal((await h.call(other.token, "PATCH", `/api/projects/${p.id}`, { uncategorizedName: "Mine" })).status, 403);
   });
@@ -54,7 +54,7 @@ describe("uncategorized icons (HTTP, throwaway database)", { skip: hasDatabase ?
   });
 
   it("needs edit access and stays inside the project", async () => {
-    const p = await project("Guarded", "public");
+    const p = await project("Guarded", "organization");
     const q = await project("Other project");
     const mine = (await paste(q.id, "Keep me")).body.icon;
     await paste(p.id, "Loose");

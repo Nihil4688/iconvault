@@ -5,8 +5,8 @@ import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 
 const ITEMS: { to: string; label: string; hint: string; icon: LucideIcon; tone: string }[] = [
-  { to: "/admin/projects", label: "Manage Projects", hint: "View all projects, owners, transfer & delete", icon: FolderKanban, tone: "bg-blue-500/10 text-blue-700 dark:text-blue-300" },
-  { to: "/admin", label: "Manage Users", hint: "See who signed in, their projects, and remove users", icon: Users, tone: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300" },
+  { to: "/admin/projects", label: "Manage Libraries", hint: "View all libraries, owners, transfer & delete", icon: FolderKanban, tone: "bg-blue-500/10 text-blue-700 dark:text-blue-300" },
+  { to: "/admin", label: "Manage Users", hint: "See who signed in, their libraries, and remove users", icon: Users, tone: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300" },
 ];
 
 export default function ManageMenu() {
@@ -71,11 +71,11 @@ export default function ManageMenu() {
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={onTriggerKeyDown}
-        className= {cn("inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/40 hover:bg-primary/10 px-3 text-sm font-semibold text-primary transition-colors dark:text-primary-300", open && "shadow-[0_0_0_3px_rgba(21,85,224,0.2)]")}
+        className= {cn("inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", open && "shadow-[0_0_0_3px_rgba(21,85,224,0.2)]")}
       >
         <ShieldCheck aria-hidden="true" className="h-4 w-4" />
         Manage
-        <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+        <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 opacity-60 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
         <div ref={menuRef} id={menuId} role="menu" aria-label="Admin Tools" onKeyDown={onMenuKeyDown} className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">

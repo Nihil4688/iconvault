@@ -23,7 +23,7 @@ describe("FolderDropdownSelect", () => {
     });
 
     render(<FolderDropdownSelect value="" folders={[]} onChange={vi.fn()} />);
-    const trigger = screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" });
+    const trigger = screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" });
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
       x: 0,
       y: 500,
@@ -51,9 +51,9 @@ describe("FolderDropdownSelect", () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" }));
 
-    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Library Root)" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitemradio", { name: "UI" })).toBeInTheDocument();
   });
 
@@ -66,7 +66,7 @@ describe("FolderDropdownSelect", () => {
       makeFolder({ id: "parent-b", name: "Parent B" }),
     ];
     render(<FolderDropdownSelect value="" folders={folders} onChange={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Project Root)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Uncategorized (Library Root)" }));
 
     const menu = screen.getByRole("menu", { name: "Folder" });
     const grandchildRow = screen.getByRole("menuitemradio", { name: "Grandchild" });

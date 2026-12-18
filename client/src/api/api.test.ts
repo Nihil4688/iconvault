@@ -132,9 +132,9 @@ describe("projects API", () => {
 
   it("creates, reads, updates, deletes and duplicates", async () => {
     const calls = intercept();
-    await projects.createProject({ name: "Feather", purpose: "font", visibility: "public" });
+    await projects.createProject({ name: "Feather", purpose: "font", visibility: "organization" });
     expect(last(calls)).toMatchObject({ method: "post", url: "/api/projects" });
-    expect(sent(last(calls))).toEqual({ name: "Feather", purpose: "font", visibility: "public" });
+    expect(sent(last(calls))).toEqual({ name: "Feather", purpose: "font", visibility: "organization" });
 
     await projects.getProject("abc");
     expect(last(calls)).toMatchObject({ method: "get", url: "/api/projects/abc" });

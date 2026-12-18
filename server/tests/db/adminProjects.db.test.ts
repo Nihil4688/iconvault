@@ -22,7 +22,7 @@ describe("manage projects (HTTP, throwaway database)", { skip: hasDatabase ? fal
 
   it("lets an admin list everyone's projects, private and archived included, but not other users", async () => {
     await project(ada.token, "Ada private");
-    const archived = await project(bob.token, "Bob archived");
+    const archived = await project(bob.token, "Bob archived", { visibility: "organization" });
     await h.call(bob.token, "PATCH", `/api/projects/${archived.id}`, { isArchived: true });
     const all = await h.call(admin.token, "GET", "/api/projects?status=all&scope=all&limit=100");
     assert.equal(all.status, 200);

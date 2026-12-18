@@ -45,14 +45,14 @@ export function UserStatCards({ stats }: { stats: ReturnType<typeof useAdminStat
 
 export function ProjectStatCards({ stats }: { stats: ReturnType<typeof useAdminStats> }) {
   return (
-    <Cards label="Project Totals" stats={stats}>
+    <Cards label="Library Totals" stats={stats}>
       {(d) => (
         <>
-          <Card icon={<FolderKanban aria-hidden="true" className="h-5 w-5" />} label="Projects" value={d.projects} />
-          <Card icon={<Lock aria-hidden="true" className="h-5 w-5" />} label="Private" value={d.privateProjects} />
-          <Card icon={<Globe aria-hidden="true" className="h-5 w-5" />} label="Public" value={d.publicProjects} />
-          <Card icon={<Shapes aria-hidden="true" className="h-5 w-5" />} label="Sprite Projects" value={d.spriteProjects} />
-          <Card icon={<Type aria-hidden="true" className="h-5 w-5" />} label="Font Projects" value={d.fontProjects} />
+          <Card icon={<FolderKanban aria-hidden="true" className="h-5 w-5" />} label="Libraries" value={d.projects} />
+          <Card icon={<Lock aria-hidden="true" className="h-5 w-5" />} label="Only People Invited" value={d.privateProjects} />
+          <Card icon={<Globe aria-hidden="true" className="h-5 w-5" />} label="Sync Community" value={d.publicProjects} />
+          <Card icon={<Shapes aria-hidden="true" className="h-5 w-5" />} label="Sprite Libraries" value={d.spriteProjects} />
+          <Card icon={<Type aria-hidden="true" className="h-5 w-5" />} label="Font Libraries" value={d.fontProjects} />
           <Card icon={<Pencil aria-hidden="true" className="h-5 w-5" />} label="Drafts" value={d.draftProjects} />
         </>
       )}

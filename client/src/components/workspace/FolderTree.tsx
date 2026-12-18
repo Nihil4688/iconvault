@@ -1,5 +1,5 @@
 // The folder list beside a project's icons: All icons, Uncategorized and nested folders with counts. Renaming Uncategorized turns its current icons into a real folder, leaving root uploads for a fresh Uncategorized group.
-import { ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, Inbox, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { FolderWithCount } from "../../api/types";
 import type { FolderSelection } from "../../context/workspaceContext";
@@ -7,7 +7,7 @@ import { cn } from "../../lib/cn";
 import { getDraggedIcons, hasDraggedIcons } from "../../lib/dragIcons";
 import { buildFolderTree, totalIconCount, type FolderNode } from "../../lib/folderTree";
 import ActionMenu, { type MenuAction } from "../ui/ActionMenu";
-import { Button, IconButton } from "../ui/Button";
+import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { FolderNameDialog, MoveFolderDialog } from "./FolderDialogs";
 
@@ -40,8 +40,9 @@ type DialogState =
   | { kind: "trashLoose" }
   | null;
 
+const MAX_FOLDER_DEPTH = 3;
 const rowBase = "group flex items-center gap-1 rounded-lg pr-1 transition-colors";
-const buttonBase = "flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+const buttonBase = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 export default function FolderTree({ folders, uncategorizedCount, uncategorizedName = "", canManage = false, onRenameUncategorized, onTrashUncategorized, totalCount, selected, onSelect, canEdit, onCreate, onRename, onMove, onDelete, onDropIcons }: FolderTreeProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -82,9 +83,18 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
     const isSelected = selected === node.id;
     const hasChildren = node.children.length > 0;
     const open = !collapsed.has(node.id);
+    const actions: MenuAction[] = [];
+    if (node.depth < MAX_FOLDER_DEPTH - 1) {
+      actions.push({ label: "Create New Subcategory", icon: <FolderPlus aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "create", parent: node }) });
+    }
+    actions.push(
+      { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "rename", folder: node }) },
+      { label: "Move Folder", icon: <FolderInput aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "move", folder: node }) },
+      { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "delete", folder: node }), destructive: true },
+    );
     return (
       <li key={node.id}>
-        <div className={cn(rowBase, isSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60", dropTarget === node.id && "bg-primary/10 ring-2 ring-primary")} style={{ paddingLeft: `${node.depth * 14 + 4}px` }} {...dropHandlers(node.id, node.id)}>
+        <div className={cn(rowBase, isSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60", dropTarget === node.id && "bg-primary/10 ring-2 ring-primary")} style={{ paddingLeft: `${node.depth * 16 + 4}px` }} {...dropHandlers(node.id, node.id)}>
           {hasChildren ? (
             <button type="button" onClick={() => toggle(node.id)} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
               {open ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronRight aria-hidden="true" className="h-4 w-4" />}
@@ -99,19 +109,9 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
             </span>
             <span className="ml-auto shrink-0 text-xs text-muted-foreground">{totalIconCount(node)}</span>
           </button>
-          {canEdit && (
-            <ActionMenu
-              label={`Actions for Folder ${node.name}`}
-              actions={[
-                { label: "Create New Subfolder", icon: <FolderPlus aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "create", parent: node }) },
-                { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "rename", folder: node }) },
-                { label: "Move Folder", icon: <FolderInput aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "move", folder: node }) },
-                { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "delete", folder: node }), destructive: true },
-              ]}
-            />
-          )}
+          {canEdit ? <ActionMenu label={`Actions for Folder ${node.name}`} actions={actions} /> : <span className="h-7 w-7 shrink-0" aria-hidden="true" />}
         </div>
-        {hasChildren && open && <ul>{node.children.map(renderNode)}</ul>}
+        {hasChildren && open && <ul className="flex flex-col gap-1">{node.children.map(renderNode)}</ul>}
       </li>
     );
   }
@@ -133,27 +133,15 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
 
   return (
     <nav aria-label="Folders" className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-1 flex shrink-0 items-center justify-between pl-7 pr-5 pt-5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Folders</h2>
-          {canEdit && !showEmptyState && (
-            <IconButton label="New Folder" className="h-7 w-7" onClick={() => setDialog({ kind: "create", parent: null })}>
-              <Plus aria-hidden="true" className="h-4 w-4" />
-            </IconButton>
-          )}
-        </div>
-      <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 scrollbar-thin">
+      <h2 className="sr-only">Folders</h2>
+      <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-4 pt-3 scrollbar-thin">
         {showEmptyState ? (
           <li className="flex flex-1 flex-col items-center justify-center px-4 pb-4">
             <div role="status" className="flex flex-col items-center text-center">
               <FolderPlus aria-hidden="true" className="mb-3 h-8 w-8 text-muted-foreground" />
-              <p className="text-sm font-medium text-foreground">No folders yet</p>
-              <p className="mt-1 text-xs text-muted-foreground">Create a folder to organize your icons.</p>
+              <p className="text-sm font-medium text-foreground">No categories yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">Create a category to organize your icons.</p>
             </div>
-            {canEdit && (
-              <Button variant="outline-primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} className="mt-5" onClick={() => setDialog({ kind: "create", parent: null })}>
-                New Folder
-              </Button>
-            )}
           </li>
         ) : (
           <>
@@ -161,11 +149,12 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
               <li>
                 <div className={cn(rowBase, allSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60")} style={{ paddingLeft: 4 }}>
                   <span className="h-6 w-6 shrink-0" aria-hidden="true" />
-                  <button type="button" onClick={() => onSelect("all")} aria-current={allSelected ? "true" : undefined} className={cn(buttonBase, allSelected && "font-semibold")}>
+                  <button type="button" onClick={() => onSelect("all")} aria-current={allSelected ? "true" : undefined} className={cn(buttonBase, "font-semibold", !allSelected && "text-foreground")}>
                     <Layers aria-hidden="true" className={cn("h-4 w-4 shrink-0", allSelected ? "text-primary" : "text-muted-foreground")} />
                     <span className="truncate">All Icons</span>
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground">{totalCount}</span>
                   </button>
+                  <span className="h-7 w-7 shrink-0" aria-hidden="true" />
                 </div>
               </li>
             )}
@@ -174,11 +163,11 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
                 <div className={cn(rowBase, rootSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60", dropTarget === "root" && "bg-primary/10 ring-2 ring-primary")} style={{ paddingLeft: 4 }} {...dropHandlers("root", null)}>
                   <span className="h-6 w-6 shrink-0" aria-hidden="true" />
                   <button type="button" onClick={() => onSelect("root")} aria-current={rootSelected ? "true" : undefined} className={cn(buttonBase, rootSelected && "font-semibold")}>
-                    <Folder aria-hidden="true" className={cn("h-4 w-4 shrink-0", rootSelected ? "text-primary" : "text-muted-foreground")} />
+                    <Inbox aria-hidden="true" className={cn("h-4 w-4 shrink-0", rootSelected ? "text-primary" : "text-muted-foreground")} />
                     <span className="truncate">{looseLabel}</span>
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground">{uncategorizedCount}</span>
                   </button>
-                  {looseActions.length > 0 && <ActionMenu label={`Actions for ${looseLabel}`} actions={looseActions} />}
+                  {looseActions.length > 0 ? <ActionMenu label={`Actions for ${looseLabel}`} actions={looseActions} /> : <span className="h-7 w-7 shrink-0" aria-hidden="true" />}
                 </div>
               </li>
             )}
@@ -187,10 +176,19 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
         )}
       </ul>
 
+      {canEdit && (
+        <div className="shrink-0 border-t border-border p-3">
+          <Button variant="outline-primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} className="w-full" onClick={() => setDialog({ kind: "create", parent: null })}>
+            New Category
+          </Button>
+        </div>
+      )}
+
       <FolderNameDialog
         open={dialog?.kind === "create"}
-        title={dialog?.kind === "create" && dialog.parent ? `New Subfolder in “${dialog.parent.name}”` : "New Folder"}
-        submitLabel="Create Folder"
+        title={dialog?.kind === "create" && dialog.parent ? `New Subcategory in “${dialog.parent.name}”` : "New Category"}
+        submitLabel={dialog?.kind === "create" && dialog.parent ? "Create Subcategory" : "Create Category"}
+        nameLabel={dialog?.kind === "create" && dialog.parent ? "Subcategory name" : "Category name"}
         onClose={() => setDialog(null)}
         onSubmit={(name) => onCreate(dialog?.kind === "create" ? (dialog.parent?.id ?? null) : null, name)}
       />
@@ -223,7 +221,7 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
       <ConfirmDialog
         open={dialog?.kind === "delete"}
         title={`Delete Folder “${dialog?.kind === "delete" ? dialog.folder.name : ""}”?`}
-        message="All icons in this folder and its subfolders will be moved to Trash. Are you sure you want to delete this folder? "
+        message="All icons in this category and its subcategories will be moved to Trash. Are you sure you want to delete this category? "
         confirmLabel="Delete Folder"
         destructive
         onClose={() => setDialog(null)}

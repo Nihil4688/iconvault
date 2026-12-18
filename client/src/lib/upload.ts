@@ -1,4 +1,6 @@
 // Rules for adding icons from files: accepted SVG, ZIP, and font formats; request batching; result merging; and parsing a tag list.
+import { unzipSync } from "fflate";
+import { readFileBytes } from "./readFile";
 import type { UploadSummary } from "../api/types";
 
 // The server accepts 200 files and 25 MB per file in one request; batches stay well inside that.
@@ -64,4 +66,22 @@ export function parseTags(text: string): string[] {
     .map((tag) => tag.trim().toLowerCase().slice(0, 40))
     .filter(Boolean);
   return [...new Set(tags)].slice(0, 50);
+}
+
+// The SVG file names inside a ZIP, with the same rules the server uses when it reads one (no folders, macOS metadata or hidden files). Nothing is unpacked.
+export async function svgNamesInZip(file: File): Promise<string[]> {
+  const names: string[] = [];
+  try {
+    unzipSync(await readFileBytes(file), {
+      filter: (entry) => {
+        const path = entry.name.replace(/\\/g, "/");
+        const parts = path.split("/");
+        if (!path.endsWith("/") && parts[0] !== "__MACOSX" && !parts.some((part) => part.startsWith(".")) && /\.svg$/i.test(path)) names.push(parts[parts.length - 1] as string);
+        return false;
+      },
+    });
+  } catch {
+    // Not a readable ZIP: the server says so when it is uploaded.
+  }
+  return names;
 }

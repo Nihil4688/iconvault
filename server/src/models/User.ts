@@ -38,6 +38,13 @@ const userSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    // The organization from the last sign-in (Microsoft tenant or Google Workspace). Null for personal accounts and for people who have not signed in since organizations were added.
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      default: null,
+      index: true,
+    },
     // The user's display name, which may be different from their full name.
     displayName: {
       type: String,
@@ -45,7 +52,7 @@ const userSchema = new Schema(
       trim: true,
       maxlength: 200,
     },
-    // The URL of the user's profile picture, as provided by the external identity provider.
+    // The user's profile picture: a URL from Google, or a small data: image copied from the user's Microsoft profile.
     picture: {
       type: String,
       default: null,
