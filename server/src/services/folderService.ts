@@ -138,15 +138,16 @@ export async function listFolders(projectId: Id) {
 }
 
 export async function createFolder(projectId: Id, input: { name: string; parentId: Id | null }): Promise<FolderDocument> {
-  await assertFolderInProject(projectId, input.parentId);
-  await assertDepthWithinLimit(projectId, input.parentId);
-  await assertNameFree(projectId, input.parentId, input.name);
+  if (input.parentId) {
+    throw new BadRequestError("Folders cannot be nested.");
+  }
+  await assertNameFree(projectId, null, input.name);
   await assertFolderRoom(projectId);
   return Folder.create({
     projectId,
-    parentId: input.parentId,
+    parentId: null,
     name: input.name,
-    orderIndex: await nextOrderIndex(projectId, input.parentId),
+    orderIndex: await nextOrderIndex(projectId, null),
   });
 }
 
@@ -184,12 +185,8 @@ export async function moveFolder(
   orderIndex?: number,
 ): Promise<FolderDocument> {
   if (parentId) {
-    await assertFolderInProject(folder.projectId, parentId);
-    if (String(parentId) === String(folder._id) || (await descendantIds(folder.projectId, folder._id)).has(String(parentId))) {
-      throw new BadRequestError("A folder cannot be moved into itself or one of its subfolders.");
-    }
+    throw new BadRequestError("Folders cannot be nested.");
   }
-  await assertDepthWithinLimit(folder.projectId, parentId, folder._id);
   await assertNameFree(folder.projectId, parentId, folder.name, folder._id);
   folder.parentId = parentId;
   folder.orderIndex = orderIndex ?? (await nextOrderIndex(folder.projectId, parentId, folder._id));
@@ -217,34 +214,25 @@ export async function ensureFolderPath(
   state: { created: number; cache: Map<string, Id> },
 ): Promise<Id | null> {
   const names = segments.map((raw) => raw.trim().slice(0, 100).trim()).filter((name) => name && name !== "." && name !== "..");
-  if (names.length > 0) {
+  if (baseParentId) {
     await assertFolderInProject(projectId, baseParentId);
-    const { parents } = await loadFolderHierarchy(projectId);
-    const baseDepth = folderDepth(baseParentId ? String(baseParentId) : null, parents);
-    if (baseDepth + names.length > MAX_FOLDER_DEPTH) {
-      throw new BadRequestError(`Categories can only be nested up to ${MAX_FOLDER_DEPTH} levels.`);
-    }
+    return baseParentId;
   }
-  let parentId = baseParentId;
-  for (const name of names) {
-    const key = `${parentId ? String(parentId) : ""}/${name.toLowerCase()}`;
-    const cached = state.cache.get(key);
-    if (cached) {
-      parentId = cached;
-      continue;
-    }
-    const existing = await Folder.findOne({ projectId, parentId, name }).collation(NAME_COLLATION).select({ _id: 1 }).lean();
-    let id: Id;
-    if (existing) {
-      id = existing._id;
-    } else {
-      await assertFolderRoom(projectId);
-      const created = await Folder.create({ projectId, parentId, name, orderIndex: await nextOrderIndex(projectId, parentId) });
-      id = created._id;
-      state.created += 1;
-    }
-    state.cache.set(key, id);
-    parentId = id;
+  const name = names[0];
+  if (!name) return null;
+  const key = `/${name.toLowerCase()}`;
+  const cached = state.cache.get(key);
+  if (cached) return cached;
+  const existing = await Folder.findOne({ projectId, parentId: null, name }).collation(NAME_COLLATION).select({ _id: 1 }).lean();
+  let id: Id;
+  if (existing) {
+    id = existing._id;
+  } else {
+    await assertFolderRoom(projectId);
+    const created = await Folder.create({ projectId, parentId: null, name, orderIndex: await nextOrderIndex(projectId, null) });
+    id = created._id;
+    state.created += 1;
   }
-  return parentId;
+  state.cache.set(key, id);
+  return id;
 }

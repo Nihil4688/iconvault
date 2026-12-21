@@ -1,12 +1,9 @@
 // Dialogs for folder actions: name a new or renamed folder, and choose a new parent when moving one.
 import { useState, type FormEvent } from "react";
-import type { FolderWithCount } from "../../api/types";
-import { descendantIds } from "../../lib/folderTree";
 import { Button } from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import DialogFooter from "../ui/DialogFooter";
 import { TextField } from "../ui/Fields";
-import FolderDropdownSelect from "./FolderDropdownSelect";
 
 type FolderNameDialogProps = {
   open: boolean;
@@ -65,57 +62,3 @@ function NameForm({ submitLabel, nameLabel = "Folder Name", initialName, onClose
   );
 }
 
-type MoveFolderDialogProps = {
-  open: boolean;
-  folder: FolderWithCount | null;
-  folders: FolderWithCount[];
-  onClose: () => void;
-  onSubmit: (parentId: string | null) => Promise<void>;
-};
-
-export function MoveFolderDialog({ open, folder, folders, onClose, onSubmit }: MoveFolderDialogProps) {
-  return (
-    <Dialog open={open} onClose={onClose} title={folder ? `Move “${folder.name}”` : "Move Folder"} size="sm">
-      {folder && <MoveForm folder={folder} folders={folders} onClose={onClose} onSubmit={onSubmit} />}
-    </Dialog>
-  );
-}
-
-function MoveForm({ folder, folders, onClose, onSubmit }: { folder: FolderWithCount; folders: FolderWithCount[]; onClose: () => void; onSubmit: MoveFolderDialogProps["onSubmit"] }) {
-  const [parent, setParent] = useState(folder.parentId ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  // A folder cannot go into itself or anything inside it.
-  const blocked = descendantIds(folders, folder.id);
-  blocked.add(folder.id);
-  const destinations = folders.filter((candidate) => !blocked.has(candidate.id));
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit(parent || null);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not move the folder.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-3">
-      <FolderDropdownSelect label="Move Into" rootLabel="Library Root" value={parent} folders={destinations} onChange={setParent} error={error ?? undefined} />
-      <DialogFooter>
-        <Button variant="secondary" onClick={onClose} disabled={busy}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" loading={busy}>
-          Move Folder
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}

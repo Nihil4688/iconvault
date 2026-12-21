@@ -1,5 +1,5 @@
 // The folder list beside a project's icons: All icons, Uncategorized and nested folders with counts. Renaming Uncategorized turns its current icons into a real folder, leaving root uploads for a fresh Uncategorized group.
-import { ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, Inbox, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, Inbox, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { FolderWithCount } from "../../api/types";
 import type { FolderSelection } from "../../context/workspaceContext";
@@ -9,7 +9,7 @@ import { buildFolderTree, totalIconCount, type FolderNode } from "../../lib/fold
 import ActionMenu, { type MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import { FolderNameDialog, MoveFolderDialog } from "./FolderDialogs";
+import { FolderNameDialog } from "./FolderDialogs";
 
 type FolderTreeProps = {
   folders: FolderWithCount[];
@@ -26,29 +26,27 @@ type FolderTreeProps = {
   canEdit: boolean;
   onCreate: (parentId: string | null, name: string) => Promise<void>;
   onRename: (folder: FolderWithCount, name: string) => Promise<void>;
-  onMove: (folder: FolderWithCount, parentId: string | null) => Promise<void>;
   onDelete: (folder: FolderWithCount) => Promise<void>;
   onDropIcons: (folderId: string | null, iconIds: string[]) => void;
 };
 
 type DialogState =
-  | { kind: "create"; parent: FolderWithCount | null }
+  | { kind: "create" }
   | { kind: "rename"; folder: FolderWithCount }
   | { kind: "renameLoose" }
-  | { kind: "move"; folder: FolderWithCount }
   | { kind: "delete"; folder: FolderWithCount }
   | { kind: "trashLoose" }
   | null;
 
-const MAX_FOLDER_DEPTH = 3;
 const rowBase = "group flex items-center gap-1 rounded-lg pr-1 transition-colors";
 const buttonBase = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-export default function FolderTree({ folders, uncategorizedCount, uncategorizedName = "", canManage = false, onRenameUncategorized, onTrashUncategorized, totalCount, selected, onSelect, canEdit, onCreate, onRename, onMove, onDelete, onDropIcons }: FolderTreeProps) {
+export default function FolderTree({ folders, uncategorizedCount, uncategorizedName = "", canManage = false, onRenameUncategorized, onTrashUncategorized, totalCount, selected, onSelect, canEdit, onCreate, onRename, onDelete, onDropIcons }: FolderTreeProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<DialogState>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const tree = buildFolderTree(folders);
+  // Folder nesting is disabled; normalize legacy nested data to root folders in the UI.
+  const tree = buildFolderTree(folders.map((folder) => ({ ...folder, parentId: null })));
 
   function toggle(id: string) {
     setCollapsed((current) => {
@@ -84,12 +82,8 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
     const hasChildren = node.children.length > 0;
     const open = !collapsed.has(node.id);
     const actions: MenuAction[] = [];
-    if (node.depth < MAX_FOLDER_DEPTH - 1) {
-      actions.push({ label: "Create New Subcategory", icon: <FolderPlus aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "create", parent: node }) });
-    }
     actions.push(
       { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "rename", folder: node }) },
-      { label: "Move Folder", icon: <FolderInput aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "move", folder: node }) },
       { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, onSelect: () => setDialog({ kind: "delete", folder: node }), destructive: true },
     );
     return (
@@ -178,7 +172,7 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
 
       {canEdit && (
         <div className="shrink-0 border-t border-border p-3">
-          <Button variant="outline-primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} className="w-full" onClick={() => setDialog({ kind: "create", parent: null })}>
+          <Button variant="outline-primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} className="w-full" onClick={() => setDialog({ kind: "create" })}>
             New Category
           </Button>
         </div>
@@ -186,11 +180,11 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
 
       <FolderNameDialog
         open={dialog?.kind === "create"}
-        title={dialog?.kind === "create" && dialog.parent ? `New Subcategory in “${dialog.parent.name}”` : "New Category"}
-        submitLabel={dialog?.kind === "create" && dialog.parent ? "Create Subcategory" : "Create Category"}
-        nameLabel={dialog?.kind === "create" && dialog.parent ? "Subcategory name" : "Category name"}
+        title="New Category"
+        submitLabel="Create Category"
+        nameLabel="Category name"
         onClose={() => setDialog(null)}
-        onSubmit={(name) => onCreate(dialog?.kind === "create" ? (dialog.parent?.id ?? null) : null, name)}
+        onSubmit={(name) => onCreate(null, name)}
       />
       <FolderNameDialog
         open={dialog?.kind === "rename"}
@@ -217,7 +211,6 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
         onClose={() => setDialog(null)}
         onConfirm={() => (onTrashUncategorized ? onTrashUncategorized() : undefined)}
       />
-      <MoveFolderDialog open={dialog?.kind === "move"} folder={dialog?.kind === "move" ? dialog.folder : null} folders={folders} onClose={() => setDialog(null)} onSubmit={(parentId) => (dialog?.kind === "move" ? onMove(dialog.folder, parentId) : Promise.resolve())} />
       <ConfirmDialog
         open={dialog?.kind === "delete"}
         title={`Delete Folder “${dialog?.kind === "delete" ? dialog.folder.name : ""}”?`}
