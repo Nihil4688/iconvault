@@ -32,7 +32,7 @@ function accessOf(project: ProjectSummary) {
   return { Icon: Lock, text: "Only you" };
 }
 
-export default function ProjectCard({ project, category, currentUserId, highlight, dragHandle, dragging = false, fresh = false, onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardProps) {
+export default function ProjectCard({ project, category, currentUserId, highlight, dragHandle, dragging = false, fresh = false, onEdit, onSaveAs, onShare, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardProps) {
   const mine = project.owner.id === currentUserId;
   const creator = mine ? "You" : project.owner.displayName;
   const access = accessOf(project);
@@ -41,7 +41,7 @@ export default function ProjectCard({ project, category, currentUserId, highligh
     if (fresh) cardRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [fresh]);
 
-  const actions = libraryActions(project, { onEdit, onDuplicate, onShare, onToggleArchive, onToggleVisibility, onDelete });
+  const actions = libraryActions(project, { onEdit, onSaveAs, onShare, onToggleArchive, onToggleVisibility, onDelete });
 
   return (
     <li

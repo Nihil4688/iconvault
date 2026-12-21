@@ -4,7 +4,7 @@ import { Router } from "express";
 import multer from "multer";
 import { BadRequestError } from "../lib/errors.js";
 import { actorOf, loadProject, parseObjectId, sendDownload } from "../lib/http.js";
-import { buildFontDownloadSchema, buildFontSchema, createProjectGroupSchema, createProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, reorderProjectGroupsSchema, startCodepointSchema, updateProjectGroupSchema, updateProjectSchema } from "../lib/validation.js";
+import { buildFontDownloadSchema, buildFontSchema, createProjectGroupSchema, createProjectSchema, duplicateProjectSchema, spriteBuildFieldsSchema, listProjectsQuerySchema, reorderProjectGroupsSchema, startCodepointSchema, updateProjectGroupSchema, updateProjectSchema } from "../lib/validation.js";
 import { heavyLimit } from "../middleware/rateLimit.js";
 import { requireDb } from "../middleware/requireDb.js";
 import { requireUser } from "../middleware/requireUser.js";
@@ -161,8 +161,9 @@ router.delete("/:projectId", async (req, res) => {
 // Anyone who can see a project can copy it into a new private project of their own.
 router.post("/:projectId/duplicate", async (req, res) => {
   const actor = actorOf(req);
+  const { name } = duplicateProjectSchema.parse(req.body ?? {});
   const source = await loadProject(actor, req.params.projectId, "view");
-  const duplicated = await duplicateProject(source, actor);
+  const duplicated = await duplicateProject(source, actor, "manual", name);
   await recordRequestActivity(req, projectFromSummary(duplicated), {
     actionDone: "duplicate",
     entityType: "project",

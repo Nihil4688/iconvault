@@ -94,6 +94,57 @@ describe("where libraries are listed", () => {
     expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
   });
 
+  it("separates the sidebar sections, puts General first, and lists your Community libraries before others", async () => {
+    api.listProjectGroups.mockResolvedValue([PRODUCT]);
+    api.listAllProjects.mockResolvedValue([
+      makeProject({ id: "loose", name: "Loose" }),
+      makeProject({ id: "grouped", name: "Grouped", groupId: "g1" }),
+      makeProject({ id: "mine-public", name: "Zebra Mine", visibility: "organization" }),
+      makeProject({ id: "mine-public-2", name: "Yours Too", visibility: "organization" }),
+      other({ id: "team-public", name: "Alpha Team", visibility: "organization" }),
+      other({ id: "team-public-2", name: "Beta Team", visibility: "organization" }),
+    ]);
+    renderPage();
+
+    const sidebar = await screen.findByRole("navigation", { name: "Libraries" });
+    const dividers = within(sidebar).getAllByRole("separator");
+    expect(dividers).toHaveLength(3);
+    expect(dividers[0]?.parentElement?.nextElementSibling).toContainElement(within(sidebar).getByRole("button", { name: /^My libraries/ }));
+    expect(dividers[1]?.parentElement?.nextElementSibling).toContainElement(within(sidebar).getByRole("button", { name: /^Shared/ }));
+    expect(dividers[2]?.parentElement?.nextElementSibling).toContainElement(within(sidebar).getByRole("button", { name: /^Community/ }));
+
+    const groupButtons = within(sidebar).getAllByRole("button");
+    const general = within(sidebar).getByRole("button", { name: "General 3" });
+    const productUi = within(sidebar).getByRole("button", { name: "Product UI 1" });
+    expect(groupButtons.indexOf(general)).toBeLessThan(groupButtons.indexOf(productUi));
+
+    const communityProjects = within(sidebar).getAllByRole("link");
+    expect(communityProjects.map((link) => link.textContent?.trim())).toEqual(["Yours Too", "Zebra Mine", "Alpha Team", "Beta Team"]);
+    expect(sidebar.textContent?.indexOf("Owned by me")).toBeLessThan(sidebar.textContent?.indexOf("Yours Too"));
+    expect(sidebar.textContent?.indexOf("Zebra Mine")).toBeLessThan(sidebar.textContent?.indexOf("Owned by others"));
+    expect(within(sidebar).getByRole("button", { name: "Hide libraries owned by me" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(sidebar).getByRole("button", { name: "Hide libraries owned by others" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("collapses Community libraries owned by me and others independently", async () => {
+    api.listAllProjects.mockResolvedValue([
+      makeProject({ id: "mine-public", name: "My library", visibility: "organization" }),
+      other({ id: "team-public", name: "Team library", visibility: "organization" }),
+    ]);
+    renderPage();
+
+    const sidebar = await screen.findByRole("navigation", { name: "Libraries" });
+    await userEvent.click(within(sidebar).getByRole("button", { name: "Hide libraries owned by me" }));
+    expect(within(sidebar).getByRole("button", { name: "Show libraries owned by me" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar).queryByRole("link", { name: "My library" })).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: "Team library" })).toBeInTheDocument();
+
+    await userEvent.click(within(sidebar).getByRole("button", { name: "Hide libraries owned by others" }));
+    expect(within(sidebar).getByRole("button", { name: "Show libraries owned by others" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar).getByRole("button", { name: "Show libraries owned by me" })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("link", { name: "Team library" })).not.toBeInTheDocument();
+  });
+
   it("goes to a category and to a group from the sidebar, and keeps the place in the address", async () => {
     api.listProjectGroups.mockResolvedValue([PRODUCT, EMPTY_GROUP]);
     api.listAllProjects.mockResolvedValue([makeProject({ name: "Core", groupId: "g1" }), makeProject({ name: "Loose" }), other({ name: "Outline", visibility: "organization" })]);
@@ -186,6 +237,44 @@ describe("where libraries are listed", () => {
 });
 
 describe("the card", () => {
+  it("keeps the community heading on one line beside a compact toolbar", async () => {
+    renderPage("/dashboard?tab=community");
+
+    const toolbar = await screen.findByRole("region", { name: "Library filters" });
+    const heading = within(toolbar).getByRole("heading", { name: "Community" });
+    expect(heading.parentElement).toHaveClass("min-w-[18rem]");
+    expect(within(toolbar).getByText("Libraries shared with Sync Community, view only.")).toHaveClass("whitespace-nowrap");
+    expect(toolbar).toHaveClass("gap-x-6");
+
+    const controls = within(toolbar).getByRole("group", { name: "Library toolbar controls" });
+    expect(controls).toHaveClass("gap-2");
+    expect(within(controls).getByRole("searchbox", { name: "Search libraries and icons" }).parentElement).toHaveClass("min-w-52");
+  });
+
+  it("keeps New library inside the non-wrapping toolbar controls", async () => {
+    renderPage();
+
+    const toolbar = await screen.findByRole("region", { name: "Library filters" });
+    const controls = within(toolbar).getByRole("group", { name: "Library toolbar controls" });
+    expect(controls).toHaveClass("flex-nowrap");
+    expect(within(controls).getByRole("button", { name: "New library" })).toBeInTheDocument();
+  });
+
+  it("uses compact search text and aligned count badges in the toolbar", async () => {
+    api.listAllProjects.mockResolvedValue([
+      makeProject({ id: "sprite", purpose: "sprite" }),
+      makeProject({ id: "font", purpose: "font" }),
+    ]);
+    renderPage();
+
+    const toolbar = await screen.findByRole("region", { name: "Library filters" });
+    const controls = within(toolbar).getByRole("group", { name: "Library toolbar controls" });
+    expect(within(controls).getByRole("searchbox", { name: "Search libraries and icons" })).toHaveClass("text-xs");
+    const filters = within(controls).getByRole("group", { name: "Filter by type" });
+    const spriteFilter = within(filters).getByRole("button", { name: "SVG Sprite 1" });
+    expect(within(spriteFilter).getByText("1")).toHaveClass("inline-flex", "items-center", "rounded-full");
+  });
+
   it("shows icons, count and who can open it", async () => {
     api.listAllProjects.mockResolvedValue([
       makeProject({ name: "Alone", iconCount: 1, sampleIcons: [{ id: "s1", name: "a", svg: SVG_A }] }),
@@ -232,7 +321,7 @@ describe("the card", () => {
     expect(sharingApi.getSharing).toHaveBeenCalledWith("p1");
   });
 
-  it("offers every action on an own library, and only Duplicate on someone else's", async () => {
+  it("offers every action on an own library, and only Save as on someone else's", async () => {
     api.listAllProjects.mockResolvedValue([makeProject({ name: "Core" }), makeProject({ name: "Sketch", visibility: "organization", isArchived: true }), other({ name: "Outline", visibility: "organization" })]);
     renderPage();
     const labels = async (name: string) => {
@@ -243,9 +332,34 @@ describe("the card", () => {
       return found;
     };
     // A private library has no Draft; a Community one has Edit in Draft, or Publish when it is a draft.
-    expect(await labels("Core")).toEqual(["Edit Details", "Duplicate", "Share with Sync Community", "Delete"]);
-    expect(await labels("Sketch")).toEqual(["Edit Details", "Duplicate", "Publish", "Delete"]);
-    expect(await labels("Outline")).toEqual(["Duplicate"]);
+    expect(await labels("Core")).toEqual(["Edit Details", "Save as", "Share with Sync Community", "Delete"]);
+    expect(await labels("Sketch")).toEqual(["Edit Details", "Save as", "Publish", "Delete"]);
+    expect(await labels("Outline")).toEqual(["Save as"]);
+  });
+
+  it("saves a named copy from the card menu and keeps the dialog open when the name is taken", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "source", name: "Core" })]);
+    api.duplicateProject.mockRejectedValueOnce(new ApiError('Project name "Brand New" already exists.', 409)).mockResolvedValue(makeDetail({ id: "copy", name: "Brand New" }));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Save as" }));
+    const dialog = screen.getByRole("dialog", { name: "Save project as" });
+    const name = within(dialog).getByRole("textbox", { name: /^Project name/ });
+    expect(name).toHaveValue("Core (Copy)");
+
+    await userEvent.clear(name);
+    await userEvent.type(name, "Brand New");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save as" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already exists");
+    expect(dialog).toBeInTheDocument();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, "New brand");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save as" }));
+    expect(api.duplicateProject).toHaveBeenLastCalledWith("source", "New brand");
+    expect(await screen.findByText("Created “Brand New”.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Save project as" })).not.toBeInTheDocument();
   });
 
   it("shows all Community libraries as standalone cards and tags your own", async () => {
@@ -286,6 +400,14 @@ describe("the card", () => {
     expect(screen.getByText("Library page")).toBeInTheDocument();
   });
 
+  it("uses a dark blue count badge with white text on the selected category", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ id: "p1", name: "Core" })]);
+    renderPage("/dashboard?tab=mine");
+
+    const mine = await screen.findByRole("button", { name: "My libraries 1" });
+    expect(within(mine).getByText("1")).toHaveClass("bg-blue-700", "text-white");
+  });
+
   it("folds a sidebar section's groups away with its arrow, remembers it, and shows each count in a circle", async () => {
     window.localStorage.removeItem("libraryNav:collapsed");
     api.listProjectGroups.mockResolvedValue([{ id: "g1", name: "Brand", projectCount: 1, canManage: true }]);
@@ -300,7 +422,14 @@ describe("the card", () => {
     expect(arrow).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(arrow);
     expect(within(nav).queryByRole("button", { name: /^Brand/ })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("button", { name: "New group" })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "New group" })).toBeInTheDocument();
+    const [homeDivider, mineDivider, sharedDivider] = within(nav).getAllByRole("separator");
+    expect(homeDivider.parentElement?.nextElementSibling).toContainElement(within(nav).getByRole("button", { name: /^My libraries/ }));
+    expect(mineDivider).toHaveAttribute("aria-orientation", "horizontal");
+    expect(mineDivider).toHaveClass("border-t", "border-border");
+    expect(mineDivider.parentElement).toContainElement(within(nav).getByRole("button", { name: "New group" }));
+    expect(mineDivider.parentElement?.nextElementSibling).toContainElement(within(nav).getByRole("button", { name: /^Shared/ }));
+    expect(sharedDivider.parentElement?.nextElementSibling).toContainElement(within(nav).getByRole("button", { name: /^Community/ }));
     expect(within(nav).getByRole("button", { name: "Show the groups in My libraries" })).toHaveAttribute("aria-expanded", "false");
     // Other sections stay open, and the section itself can still be opened.
     expect(within(nav).getByRole("button", { name: "Hide the projects in Community" })).toBeInTheDocument();
@@ -518,17 +647,23 @@ describe("creating a library", () => {
 });
 
 describe("groups", () => {
-  it("adds a group in the sidebar with Enter, and shows why it was refused", async () => {
+  it("creates a group from a dialog and shows why it was refused", async () => {
     api.createProjectGroup.mockRejectedValueOnce(new ApiError('Group name "Icons" already exists.', 409)).mockResolvedValue({ id: "g5", name: "Icons 2", projectCount: 0, canManage: true });
     renderPage("/dashboard?tab=community");
     await userEvent.click(within(nav()).getByRole("button", { name: "New group" }));
-    const field = screen.getByRole("textbox", { name: "New group name" });
-    await userEvent.type(field, "Icons{Enter}");
-    expect(await within(nav()).findByRole("alert")).toHaveTextContent("already exists");
-    await userEvent.type(field, " 2{Enter}");
+    const dialog = screen.getByRole("dialog", { name: "New group" });
+    const field = within(dialog).getByRole("textbox", { name: /^Group name/ });
+    expect(within(nav()).queryByRole("textbox", { name: "New group name" })).not.toBeInTheDocument();
+    await userEvent.type(field, "Icons");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create group" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already exists");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Icons 2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create group" }));
     expect(api.createProjectGroup).toHaveBeenLastCalledWith("Icons 2");
     expect(await screen.findByText("Created group “Icons 2”.")).toBeInTheDocument();
     await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
+    expect(screen.queryByRole("dialog", { name: "New group" })).not.toBeInTheDocument();
   });
 
   it("renames and deletes an own group", async () => {

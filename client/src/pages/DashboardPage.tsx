@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { searchIcons } from "../api/icons";
-import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listAllProjects, listProjectGroups, reorderProjectGroups, updateProject } from "../api/projects";
+import { deleteProject, deleteProjectGroup, importProject, listAllProjects, listProjectGroups, reorderProjectGroups, updateProject } from "../api/projects";
 import type { IconSearchResult, ProjectGroup, ProjectSummary } from "../api/types";
 import CopyToProjectDialog from "../components/projects/CopyToProjectDialog";
 import LibraryNav from "../components/projects/LibraryNav";
@@ -13,6 +13,7 @@ import { PurposeBadge } from "../components/projects/ProjectBadges";
 import ProjectCard from "../components/projects/ProjectCard";
 import ProjectFormDialog from "../components/projects/ProjectFormDialog";
 import ProjectGroupDialog from "../components/projects/ProjectGroupDialog";
+import SaveAsProjectDialog from "../components/projects/SaveAsProjectDialog";
 import ShareProjectDialog from "../components/projects/ShareProjectDialog";
 import VisibilityDialog from "../components/projects/VisibilityDialog";
 import { dropClass, reorder, useLibraryDrag } from "../components/projects/useLibraryDrag";
@@ -96,6 +97,7 @@ export default function DashboardPage() {
 
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ProjectSummary | null>(null);
+  const [savingAs, setSavingAs] = useState<ProjectSummary | null>(null);
   const [renamingGroup, setRenamingGroup] = useState<ProjectGroup | null>(null);
   const [deletingGroup, setDeletingGroup] = useState<ProjectGroup | null>(null);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
@@ -161,16 +163,6 @@ export default function DashboardPage() {
       showToast(`Imported “${result.project.name}” with ${pluralize(result.imported, "icon")}.${skipped}`, result.problems.length > 0 ? "warning" : "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${result.project.id}`) }]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not import the library.", "error");
-    }
-  }
-
-  async function handleDuplicate(project: ProjectSummary) {
-    try {
-      const copy = await duplicateProject(project.id);
-      projects.reload();
-      showToast(`Created “${copy.name}”.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${copy.id}`) }]);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not duplicate the library.", "error");
     }
   }
 
@@ -321,7 +313,7 @@ export default function DashboardPage() {
                 dragging={drag.active?.kind === "library" && drag.active.id === project.id}
                 fresh={category === "mine" && project.id === fresh}
                 onEdit={setEditing}
-                onDuplicate={handleDuplicate}
+                onSaveAs={setSavingAs}
                 onShare={setSharing}
                 onToggleArchive={handleToggleArchive}
                 onToggleVisibility={setChangingVisibility}
@@ -408,8 +400,8 @@ export default function DashboardPage() {
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div role="region" aria-label="Library filters" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
-          <div className="mr-auto min-w-0">
+        <div role="region" aria-label="Library filters" className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border bg-background px-4 py-2 sm:px-6">
+          <div className="min-w-[18rem] flex-1">
             <h1
               aria-label={groupTitle ? `${heading.title} / ${groupTitle}` : heading.title}
               className="truncate text-xl font-bold leading-tight tracking-[-0.02em]"
@@ -422,48 +414,50 @@ export default function DashboardPage() {
                 </>
               ) : heading.title}
             </h1>
-            <p className="text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
+            <p className="whitespace-nowrap text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
           </div>
-          <div className="relative min-w-45 flex-[1_1_280px] sm:flex-[0_1_280px]">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Search libraries and icons"
-              aria-label="Search libraries and icons"
-              autoComplete="off"
-              className="h-9 w-full rounded-lg border border-input bg-background pl-7.5 pr-3 text-[13px] placeholder:text-muted-foreground focus:outline-2 focus:outline-offset-2 focus:outline-ring"
+          <div role="group" aria-label="Library toolbar controls" className="flex max-w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto">
+            <div className="relative min-w-52 flex-[1_1_15rem] sm:flex-[0_1_15rem]">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder="Search libraries and icons"
+                aria-label="Search libraries and icons"
+                autoComplete="off"
+                className="h-9 w-full rounded-lg border border-input bg-background pl-7.5 pr-3 text-xs placeholder:text-muted-foreground focus:outline-2 focus:outline-offset-2 focus:outline-ring"
+              />
+            </div>
+            <SegmentedGroup
+              label="Filter by type"
+              value={type}
+              onChange={(value) => setFilter("type", value, "all")}
+              options={[
+                { value: "all", label: "All", count: libraries.length },
+                { value: "sprite", label: "SVG Sprite", count: libraries.filter((project) => project.purpose === "sprite").length },
+                { value: "font", label: "Font", count: libraries.filter((project) => project.purpose === "font").length },
+              ]}
             />
+            <DropdownSelect
+              label="Status"
+              value={status}
+              onChange={(value) => setFilter("status", value, "all")}
+              options={optionsOf(STATUSES)}
+              title={`Status: ${STATUSES[status]}`}
+              showChevron={false}
+              triggerClassName={cn(iconTrigger, status !== "all" && "border-primary bg-primary/10 text-primary")}
+            >
+              <ListFilter aria-hidden="true" className="h-4 w-4" />
+            </DropdownSelect>
+            <DropdownSelect label="Sort By" value={sort} onChange={(value) => setFilter("sort", value, "updated")} options={optionsOf(SORTS)} title={`Sort: ${SORTS[sort]}`} showChevron={false} triggerClassName={iconTrigger}>
+              <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
+            </DropdownSelect>
+            <input type="file" accept=".zip,application/zip" aria-label="Library Export File" className="hidden" onChange={handleImportChosen} />
+            <Button size="sm" variant="primary" className="px-2.5 text-xs" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)}>
+              New library
+            </Button>
           </div>
-          <SegmentedGroup
-            label="Filter by type"
-            value={type}
-            onChange={(value) => setFilter("type", value, "all")}
-            options={[
-              { value: "all", label: "All", count: libraries.length },
-              { value: "sprite", label: "SVG Sprite", count: libraries.filter((project) => project.purpose === "sprite").length },
-              { value: "font", label: "Font", count: libraries.filter((project) => project.purpose === "font").length },
-            ]}
-          />
-          <DropdownSelect
-            label="Status"
-            value={status}
-            onChange={(value) => setFilter("status", value, "all")}
-            options={optionsOf(STATUSES)}
-            title={`Status: ${STATUSES[status]}`}
-            showChevron={false}
-            triggerClassName={cn(iconTrigger, status !== "all" && "border-primary bg-primary/10 text-primary")}
-          >
-            <ListFilter aria-hidden="true" className="h-4 w-4" />
-          </DropdownSelect>
-          <DropdownSelect label="Sort By" value={sort} onChange={(value) => setFilter("sort", value, "updated")} options={optionsOf(SORTS)} title={`Sort: ${SORTS[sort]}`} showChevron={false} triggerClassName={iconTrigger}>
-            <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
-          </DropdownSelect>
-          <input type="file" accept=".zip,application/zip" aria-label="Library Export File" className="hidden" onChange={handleImportChosen} />
-          <Button variant="primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)}>
-            New library
-          </Button>
         </div>
 
         <div ref={scroller} role="region" aria-label="Library results" className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-6">
@@ -599,6 +593,14 @@ export default function DashboardPage() {
           projects.reload();
           flushSync(() => setEditing(null));
           showToast(`Saved “${saved.name}”.`, "success");
+        }}
+      />
+      <SaveAsProjectDialog
+        project={savingAs}
+        onClose={() => setSavingAs(null)}
+        onSaved={(saved) => {
+          projects.reload();
+          showToast(`Created “${saved.name}”.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${saved.id}`) }]);
         }}
       />
       {renamingGroup && (

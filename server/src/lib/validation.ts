@@ -42,6 +42,7 @@ export const createProjectSchema = z
 
 export const createProjectGroupSchema = z.object({ name: projectGroupName }).strict();
 export const updateProjectGroupSchema = z.object({ name: projectGroupName }).strict();
+export const duplicateProjectSchema = z.object({ name: projectName.optional() }).strict();
 // The user's own groups in the order they want them, first to last.
 export const reorderProjectGroupsSchema = z.object({ groupIds: z.array(objectId).max(500) }).strict();
 
