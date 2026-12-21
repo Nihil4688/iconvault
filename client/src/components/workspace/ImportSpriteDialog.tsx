@@ -26,7 +26,7 @@ type ImportSpriteDialogProps = {
 
 export default function ImportSpriteDialog({ open, onClose, ...rest }: ImportSpriteDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Import a Sprite" description="Turn the symbols of an existing sprite file into icons in this project." size="lg">
+    <Dialog open={open} onClose={onClose} title="Import a Sprite" description="Turn the symbols of an existing sprite file into icons in this library." size="lg">
       <ImportSpriteForm onClose={onClose} {...rest} />
     </Dialog>
   );
@@ -146,7 +146,7 @@ export function ImportSpriteForm({ projectId, prefix, folders, defaultFolderId, 
 
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label="Folder" value={folderId} onChange={(event) => setFolderId(event.target.value)}>
-          <option value="">Uncategorized (Project Root)</option>
+          <option value="">Uncategorized (Library Root)</option>
           {folderOptions.map((folder) => (
             <option key={folder.id} value={folder.id}>
               {`${"  ".repeat(folder.depth)}${folder.name}`}

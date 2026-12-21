@@ -4,10 +4,10 @@ import type { HydratedDocument } from "mongoose";
 import mongoose from "mongoose";
 import Project, { type ProjectDoc } from "../models/Project.js";
 import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "./errors.js";
-import { canEdit, canManage, canView, type Actor } from "./permissions.js";
+import { canEdit, canManage, canShare, canView, type Actor } from "./permissions.js";
 
 export type SignedInActor = NonNullable<Actor>;
-export type ProjectNeed = "view" | "edit" | "manage";
+export type ProjectNeed = "view" | "edit" | "share" | "manage";
 export type LoadedProject = HydratedDocument<ProjectDoc>;
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -15,7 +15,7 @@ const OBJECT_ID = /^[a-f\d]{24}$/i;
 // The signed-in user as the permission functions expect it. Throws 401 when there is none.
 export function actorOf(req: Request): SignedInActor {
   if (!req.user) throw new UnauthorizedError();
-  return { id: String(req.user._id), isAdmin: req.isAdmin === true };
+  return { id: String(req.user._id), isAdmin: req.isAdmin === true, organizationId: req.user.organizationId ? String(req.user.organizationId) : null };
 }
 
 export function parseObjectId(value: unknown, what = "id"): mongoose.Types.ObjectId {
@@ -34,7 +34,10 @@ export async function loadProject(actor: SignedInActor, projectId: unknown, need
     throw new NotFoundError("Project not found.");
   }
   if (need === "edit" && !canEdit(actor, project)) {
-    throw new ForbiddenError("You can only change projects you own.");
+    throw new ForbiddenError("You do not have permission to change this project.");
+  }
+  if (need === "share" && !canShare(actor, project)) {
+    throw new ForbiddenError("You do not have permission to share this project.");
   }
   if (need === "manage" && !canManage(actor, project)) {
     throw new ForbiddenError("You can only manage projects you own.");

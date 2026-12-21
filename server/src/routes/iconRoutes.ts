@@ -11,6 +11,7 @@ import {
   batchTagSchema,
   DUPLICATE_STRATEGIES,
   copyIconsSchema,
+  existingIconsSchema,
   iconIdsSchema,
   iconSearchQuerySchema,
   listIconsQuerySchema,
@@ -37,6 +38,7 @@ import {
   trashUncategorized,
   copyIcons,
   deletePermanently,
+  findExistingIcons,
   downloadIcons,
   emptyTrash,
   importSvg,
@@ -160,6 +162,13 @@ router.post("/projects/:projectId/icons/upload", heavyLimit, upload.array("files
     });
   }
   res.status(summary.created.length > 0 ? 201 : 200).json({ ...summary, limitPerUpload: MAX_ICONS_PER_UPLOAD });
+});
+
+// Before an upload or paste: which of these names the library already has (field "names", file names or icon names). Only people who may upload can ask.
+router.post("/projects/:projectId/icons/existing", async (req, res) => {
+  const project = await loadProject(actorOf(req), req.params.projectId, "edit");
+  const { names } = existingIconsSchema.parse(req.body);
+  res.json(await findExistingIcons(project._id, names));
 });
 
 // Import the glyphs of an existing font (field "font": TTF, OTF, WOFF, WOFF2 or SVG font; optional field "mapping": a CSS or JSON file that names the characters). Fields: folderId, strategy, optimize, privateUseOnly (default true), dryRun (only report what would be imported).

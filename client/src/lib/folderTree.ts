@@ -31,7 +31,7 @@ export function flattenFolderTree(nodes: FolderNode[]): FolderNode[] {
 
 // "UI / Arrows" for a folder id; "Project root" for null or an unknown id.
 export function folderPath(folders: FolderItem[], id: string | null): string {
-  if (!id) return "Project root";
+  if (!id) return "Library root";
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const parts: string[] = [];
   const seen = new Set<string>();
@@ -39,7 +39,7 @@ export function folderPath(folders: FolderItem[], id: string | null): string {
     seen.add(current.id);
     parts.unshift(current.name);
   }
-  return parts.length > 0 ? parts.join(" / ") : "Project root";
+  return parts.length > 0 ? parts.join(" / ") : "Library root";
 }
 
 // The folder's own icons plus those of every subfolder.

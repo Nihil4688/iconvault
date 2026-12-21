@@ -14,7 +14,7 @@ describe("MoveFolderDialog", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<MoveFolderDialog open folder={folders[0] ?? null} folders={folders} onClose={vi.fn()} onSubmit={onSubmit} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Folder: Project Root" }));
+    await userEvent.click(screen.getByRole("button", { name: "Folder: Library Root" }));
     const menu = screen.getByRole("menu", { name: "Folder" });
     expect(within(menu).queryByRole("menuitemradio", { name: "Moving" })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("menuitemradio", { name: "Child" })).not.toBeInTheDocument();
@@ -24,13 +24,13 @@ describe("MoveFolderDialog", () => {
     expect(onSubmit).toHaveBeenCalledWith("destination");
   });
 
-  it("keeps the project root as a valid destination", async () => {
+  it("keeps the library root as a valid destination", async () => {
     const folder = makeFolder({ id: "moving", name: "Moving", parentId: "destination" });
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<MoveFolderDialog open folder={folder} folders={[folder, makeFolder({ id: "destination", name: "Destination" })]} onClose={vi.fn()} onSubmit={onSubmit} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Folder: Destination" }));
-    await userEvent.click(within(screen.getByRole("menu", { name: "Folder" })).getByRole("menuitemradio", { name: "Project Root" }));
+    await userEvent.click(within(screen.getByRole("menu", { name: "Folder" })).getByRole("menuitemradio", { name: "Library Root" }));
     await userEvent.click(screen.getByRole("button", { name: "Move Folder" }));
 
     expect(onSubmit).toHaveBeenCalledWith(null);

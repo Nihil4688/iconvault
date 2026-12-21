@@ -1,73 +1,128 @@
-// The signed-in home screen: every project the user can see, with filters (kept in the address, so Back works and links can be shared), create, edit, duplicate, archive and delete, plus a search that also finds icons across projects and can copy them into one of the user's projects.
-import { ArrowUpDown, FolderPlus, Globe, Layers, LayoutGrid, Loader2, Lock, Pencil, Plus, Search, Shapes, Trash2, Type } from "lucide-react";
-import { useContext, useState, type ChangeEvent } from "react";
-import { createPortal, flushSync } from "react-dom";
+// The signed-in home screen, the library manager: a sidebar (Home, My libraries, Shared and Community projects), a bar with the search, type filter and New library, and libraries as cards. The place and the filters are kept in the address, so Back works and links can be shared. A search of two or more characters also finds icons across libraries, which can be copied into one of the person's own.
+import { ArrowRight, ArrowUpDown, ChevronDown, Folder, Globe, GripVertical, ListFilter, Plus, Search, User, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { searchIcons } from "../api/icons";
-import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listProjectGroups, listProjects, updateProject } from "../api/projects";
-import type { IconSearchResult, ListProjectsParams, ProjectGroup, ProjectSummary } from "../api/types";
+import { deleteProject, deleteProjectGroup, duplicateProject, importProject, listAllProjects, listProjectGroups, reorderProjectGroups, updateProject } from "../api/projects";
+import type { IconSearchResult, ProjectGroup, ProjectSummary } from "../api/types";
 import CopyToProjectDialog from "../components/projects/CopyToProjectDialog";
+import LibraryNav from "../components/projects/LibraryNav";
+import NewLibraryDialog from "../components/projects/NewLibraryDialog";
 import { PurposeBadge } from "../components/projects/ProjectBadges";
 import ProjectCard from "../components/projects/ProjectCard";
 import ProjectFormDialog from "../components/projects/ProjectFormDialog";
 import ProjectGroupDialog from "../components/projects/ProjectGroupDialog";
 import ShareProjectDialog from "../components/projects/ShareProjectDialog";
+import VisibilityDialog from "../components/projects/VisibilityDialog";
+import { dropClass, reorder, useLibraryDrag } from "../components/projects/useLibraryDrag";
 import { Button } from "../components/ui/Button";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
-import ActionMenu, { type MenuAction } from "../components/ui/ActionMenu";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import HighlightText from "../components/ui/HighlightText";
 import SegmentedGroup from "../components/ui/SegmentedGroup";
 import SvgPreview from "../components/ui/SvgPreview";
-import { HeaderActionsContext } from "../context/headerActionsContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { useDebounced } from "../hooks/useDebounced";
 import { useResource } from "../hooks/useResource";
 import { cn } from "../lib/cn";
 import { pluralize } from "../lib/format";
+import { CATEGORIES, GENERAL, groupLibraries, inCategory, isCommunity, SORTS, sortLibraries, type LibraryCategory, type LibraryGroup, type LibrarySort, type LibraryTab } from "../lib/libraries";
 
-const SORT_LABELS = { updated: "Last Updated", created: "Date Created", name: "Name (A-Z)", icons: "Icon Count" } as const;
-const PROJECTS_PER_GROUP_PREVIEW = 4;
+// Cards of a group before "View all", and how many more each "Load more" adds once the group is open.
+const PREVIEW = 7;
+const PAGE = 24;
+
+const HEADINGS: Record<LibraryTab, { title: string; text: string; groupText: string }> = {
+  all: { title: "Home", text: "Your libraries, shared ones and the community.", groupText: "" },
+  mine: { title: "My libraries", text: "Created by you.", groupText: "A group of your libraries." },
+  shared: { title: "Shared", text: "Shared by others.", groupText: "A group shared with you." },
+  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", groupText: "" },
+};
+const SECTIONS: Record<LibraryCategory, { title: string; text: string; Icon: LucideIcon }> = {
+  mine: { title: "My libraries", text: "Created by you.", Icon: User },
+  shared: { title: "Shared", text: "Shared with you.", Icon: Users },
+  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", Icon: Globe },
+};
+const EMPTY: Record<LibraryTab, string> = {
+  all: "You have no libraries yet. Create one to start collecting icons.",
+  mine: "You have no libraries yet. Create one to start collecting icons.",
+  shared: "Nothing is shared with you yet.",
+  community: "Nothing is shared with Sync Community yet.",
+};
+const STATUSES = { all: "Draft and Published", active: "Published", archived: "Draft" } as const;
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(228px,1fr))] gap-3";
+const iconTrigger = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
-type FormState = { mode: "create" } | { mode: "edit"; project: ProjectSummary } | null;
-type GroupDialogState = { mode: "create" } | { mode: "rename"; group: ProjectGroup } | null;
+// The groups in the order just arranged here (until the server's list catches up); groups not in that order, such as one made since, come first, as the server puts them.
+function arrangeGroups(groups: ProjectGroup[], order: string[] | null): ProjectGroup[] {
+  if (!order) return groups;
+  const rank = (group: ProjectGroup) => (group.canManage ? order.indexOf(group.id) : -1);
+  const own = groups.filter((group) => group.canManage);
+  const sorted = [...own].sort((a, b) => rank(a) - rank(b));
+  let next = 0;
+  return groups.map((group) => (group.canManage ? (sorted[next++] as ProjectGroup) : group));
+}
+
+// One value for each category.
+function perCategory<T>(value: (category: LibraryCategory) => T): Record<LibraryCategory, T> {
+  return { mine: value("mine"), shared: value("shared"), community: value("community") };
+}
+
+const optionsOf = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 
 export default function DashboardPage() {
   const { currentUser } = useAuth();
+  const userId = currentUser?.id ?? "";
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
-  // Private / Public are told apart in the page (every project the person can see is loaded once); the old "mine" address value falls back to All.
-  const scope = oneOf(params.get("scope"), ["all", "private", "public"], "all");
-  const status = oneOf(params.get("status"), ["active", "archived", "all"], "active");
-  const purpose = oneOf(params.get("type"), ["all", "sprite", "font"], "all");
-  const sort = oneOf(params.get("sort"), ["updated", "created", "name", "icons"], "updated");
+  const tab = oneOf<LibraryTab>(params.get("tab"), ["all", ...CATEGORIES], "all");
+  const groupId = tab === "all" ? null : params.get("group");
+  const selectedGroupId = tab === "community" ? null : groupId;
+  const type = oneOf(params.get("type"), ["all", "sprite", "font"], "all");
+  const status = oneOf(params.get("status"), ["all", "active", "archived"], "all");
+  const sort = oneOf(params.get("sort"), Object.keys(SORTS) as LibrarySort[], "updated");
 
   const [searchText, setSearchText] = useState("");
-  const search = useDebounced(searchText.trim(), 300);
-  // Like the icon search, projects are only searched from two characters.
-  const projectSearch = search.length >= 2 ? search : "";
+  const query = searchText.trim();
+  const iconQuery = useDebounced(query, 300);
 
-  const [form, setForm] = useState<FormState>(null);
-  const [groupDialog, setGroupDialog] = useState<GroupDialogState>(null);
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<ProjectSummary | null>(null);
+  const [renamingGroup, setRenamingGroup] = useState<ProjectGroup | null>(null);
   const [deletingGroup, setDeletingGroup] = useState<ProjectGroup | null>(null);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
   const [sharing, setSharing] = useState<ProjectSummary | null>(null);
   const [changingVisibility, setChangingVisibility] = useState<ProjectSummary | null>(null);
   const [copying, setCopying] = useState<IconSearchResult | null>(null);
+  // Both by "category:group".
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  // A library just made here: its group opens and its card is shown with a ring for a few seconds.
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = window.setTimeout(() => setFresh(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+  const scroller = useRef<HTMLDivElement | null>(null);
 
-  const query: ListProjectsParams = { scope: "all", status, sort, limit: 100, ...(projectSearch ? { search: projectSearch } : {}) };
-  // Each reply remembers the search it answers, so a reply for an earlier search is never shown as the result of the current one.
-  const projects = useResource(`projects:${JSON.stringify(query)}`, () => listProjects(query).then((result) => ({ ...result, forSearch: projectSearch })));
+  const projects = useResource("libraries", listAllProjects);
   const projectGroups = useResource("project-groups", listProjectGroups);
-  const groups = projectGroups.data ?? [];
-  const iconResults = useResource(search.length >= 2 ? `icons:${search}` : null, () => searchIcons(search, { limit: 24 }));
+  // Drag and drop shows its result at once; the server is told in the background and the change is undone if it refuses.
+  const [movedLibraries, setMovedLibraries] = useState<Record<string, string | null>>({});
+  const [groupOrder, setGroupOrder] = useState<string[] | null>(null);
+  const groups = arrangeGroups(projectGroups.data ?? [], groupOrder);
+  const iconResults = useResource(iconQuery.length >= 2 ? `icons:${iconQuery}` : null, () => searchIcons(iconQuery, { limit: 24 }));
+  const showIcons = query.length >= 2 && iconQuery.length >= 2;
+  const iconsFound = showIcons && (iconResults.data?.total ?? 0) > 0;
 
   function setFilter(name: string, value: string, fallback: string) {
     setParams(
@@ -81,14 +136,20 @@ export default function DashboardPage() {
     );
   }
 
-  function groupMenuActions(group: ProjectGroup): MenuAction[] {
-    return [
-      { label: "Rename", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => setGroupDialog({ mode: "rename", group }), disabled: !group.canManage },
-      { label: "Delete", icon: <Trash2 aria-hidden="true" className="h-4 w-4" />, destructive: true, onSelect: () => setDeletingGroup(group), disabled: !group.canManage },
-    ];
+  // Goes to a category, or to one of its groups.
+  function select(nextTab: LibraryTab, nextGroup: string | null) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (nextTab === "all") next.delete("tab");
+      else next.set("tab", nextTab);
+      if (nextGroup) next.set("group", nextGroup);
+      else next.delete("group");
+      return next;
+    });
+    if (scroller.current) scroller.current.scrollTop = 0;
   }
 
-  // Creates a new private project from an export ZIP and says what was left out.
+  // Creates a new private library from an export ZIP and says what was left out.
   async function handleImportChosen(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -99,7 +160,7 @@ export default function DashboardPage() {
       const skipped = result.problems.length > 0 ? ` ${pluralize(result.problems.length, "icon")} could not be imported.` : "";
       showToast(`Imported “${result.project.name}” with ${pluralize(result.imported, "icon")}.${skipped}`, result.problems.length > 0 ? "warning" : "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${result.project.id}`) }]);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not import the project.", "error");
+      showToast(err instanceof Error ? err.message : "Could not import the library.", "error");
     }
   }
 
@@ -109,7 +170,7 @@ export default function DashboardPage() {
       projects.reload();
       showToast(`Created “${copy.name}”.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${copy.id}`) }]);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not duplicate the project.", "error");
+      showToast(err instanceof Error ? err.message : "Could not duplicate the library.", "error");
     }
   }
 
@@ -117,390 +178,429 @@ export default function DashboardPage() {
     try {
       await updateProject(project.id, { isArchived: !project.isArchived });
       projects.reload();
-      showToast(project.isArchived ? `Marked “${project.name}” as active.` : `Marked “${project.name}” as draft.`, "success");
+      if (project.isArchived) {
+        showToast(`Published “${project.name}” to Sync Community.`, "success");
+      } else {
+        // Edit in Draft: hidden from Sync Community, and opened to be changed.
+        showToast(`“${project.name}” is a draft: hidden from Sync Community until you publish it.`, "success");
+        navigate(`/projects/${project.id}`);
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not update the project.", "error");
+      showToast(err instanceof Error ? err.message : "Could not update the library.", "error");
     }
   }
 
-  // The server also matches descriptions, prefixes and owners; the dashboard shows only projects whose name contains the search text.
-  const loaded = (projects.data?.projects ?? []).filter((project) => !projectSearch || project.name.toLowerCase().includes(projectSearch.toLowerCase()));
-  // The server's total, without the matches hidden above.
-  const total = (projects.data?.total ?? 0) - ((projects.data?.projects.length ?? 0) - loaded.length);
-  const byType = loaded.filter((project) => purpose === "all" || project.purpose === purpose);
-  const byVisibility = loaded.filter((project) => scope === "all" || project.visibility === scope);
-  const groupFilter = params.get("group");
-  const visibleProjects = byType.filter((project) => scope === "all" || project.visibility === scope);
-  const list = groupFilter === "ungrouped"
-    ? visibleProjects.filter((project) => !project.groupId)
-    : groupFilter
-      ? visibleProjects.filter((project) => project.groupId === groupFilter)
-      : visibleProjects;
-  const knownGroupIds = new Set(groups.map((group) => group.id));
-  const workspaceSections = [
-    { id: "ungrouped", title: "Ungrouped", items: list.filter((project) => !project.groupId || !knownGroupIds.has(project.groupId)) },
-    ...groups.map((group) => ({ id: group.id, title: group.name, items: list.filter((project) => project.groupId === group.id) })),
-  ].filter((section) => section.items.length > 0);
-  const ungroupedCount = visibleProjects.filter((project) => !project.groupId || !knownGroupIds.has(project.groupId)).length;
-  const renderCards = (items: ProjectSummary[]) => (
-    <ul className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4", projects.loading && "opacity-60")}>
-      {items.map((project) => (
-        <ProjectCard key={project.id} project={project} currentUserId={currentUser?.id ?? ""} highlight={projectSearch} onEdit={(p) => setForm({ mode: "edit", project: p })} onDuplicate={handleDuplicate} onShare={setSharing} onToggleArchive={handleToggleArchive} onToggleVisibility={setChangingVisibility} onDelete={setDeleting} />
-      ))}
-    </ul>
+  // Moves one of your libraries into a group (null: General). Undo puts it back. `from` is where it is now; Undo passes it, since this screen may not have caught up yet.
+  async function moveLibrary(libraryId: string, nextGroup: string | null, from?: string | null) {
+    const library = (projects.data ?? []).find((project) => project.id === libraryId);
+    if (!library) return;
+    const previous = from !== undefined ? from : libraryId in movedLibraries ? (movedLibraries[libraryId] ?? null) : library.groupId;
+    if (previous === nextGroup) return;
+    setMovedLibraries((current) => ({ ...current, [libraryId]: nextGroup }));
+    try {
+      await updateProject(libraryId, { groupId: nextGroup });
+      projects.reload();
+      projectGroups.reload();
+      const where = nextGroup ? groups.find((group) => group.id === nextGroup)?.name ?? "the group" : "General";
+      showToast(`Moved “${library.name}” to ${where}.`, "success", [{ label: "Undo", onClick: () => void moveLibrary(libraryId, previous, nextGroup) }]);
+    } catch (err) {
+      setMovedLibraries((current) => ({ ...current, [libraryId]: previous }));
+      showToast(err instanceof Error ? err.message : "Could not move the library.", "error");
+    }
+  }
+
+  // Saves a new order for your own groups.
+  async function arrange(nextIds: string[]) {
+    const before = groups.filter((group) => group.canManage).map((group) => group.id);
+    if (nextIds.join() === before.join()) return;
+    setGroupOrder(nextIds);
+    try {
+      await reorderProjectGroups(nextIds);
+    } catch (err) {
+      setGroupOrder(before);
+      showToast(err instanceof Error ? err.message : "Could not save the order of the groups.", "error");
+    }
+  }
+
+  const ownGroupIds = groups.filter((group) => group.canManage).map((group) => group.id);
+  const drag = useLibraryDrag({
+    onMoveLibrary: (libraryId, nextGroup) => void moveLibrary(libraryId, nextGroup),
+    onMoveGroup: (moved, target, place) => void arrange(reorder(ownGroupIds, moved, target, place)),
+  });
+
+  // Everything that has a place on this screen. Admins also receive other people's private libraries and drafts; those are in Manage Libraries.
+  const libraries = (projects.data ?? [])
+    .map((project) => (project.id in movedLibraries ? { ...project, groupId: movedLibraries[project.id] ?? null } : project))
+    .filter((project) => CATEGORIES.some((category) => inCategory(project, category, userId)));
+  const filtered = query !== "" || type !== "all" || status !== "all";
+  const matching = sortLibraries(libraries, sort).filter(
+    (project) => project.name.toLowerCase().includes(query.toLowerCase()) && (type === "all" || project.purpose === type) && (status === "all" || project.isArchived === (status === "archived")),
   );
-  const actionsSlot = useContext(HeaderActionsContext);
-  const filtersActive = scope !== "all" || status !== "active" || purpose !== "all" || projectSearch !== "" || groupFilter !== null;
-  const headerButtons = (
-    <div className="flex flex-wrap items-center gap-2">
-      <input type="file" accept=".zip,application/zip" aria-label="Project Export File" className="hidden" onChange={handleImportChosen} />
-      <Button variant="primary" className="h-9" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setForm({ mode: "create" })}>
-        New Project
-      </Button>
-    </div>
-  );
-  const showIcons = search.length >= 2;
-  // A search change is in progress: the typed text has not been sent yet, or the results for it have not arrived. Until then the previous results would flash up (or the empty "no projects" state when the search is cleared), so a loading indicator takes their place. One-letter changes do not search, and filter or sort changes keep their usual behaviour.
-  const typedSearch = searchText.trim().length >= 2 ? searchText.trim() : "";
-  const searching = typedSearch !== projectSearch || (showIcons && iconResults.loading) || (projects.loading && projects.data !== undefined && projects.data.forSearch !== projectSearch);
-  const loadingProjectShimmer = (projects.loading && !projects.data) || (projectGroups.loading && !projectGroups.data);
-  // Both searches have finished without errors and found nothing: one message replaces the two empty sections.
-  const nothingFound = !searching && showIcons && !iconResults.loading && !iconResults.error && iconResults.data?.total === 0 && !projects.loading && !projects.error && list.length === 0;
+  const navGroups = perCategory((category) => groupLibraries(libraries, category, groups, userId));
+  const counts = perCategory((category) => libraries.filter((project) => inCategory(project, category, userId)).length);
+  const communityProjects = matching.filter(isCommunity);
+  const sections = CATEGORIES.filter((category) => tab === "all" || tab === category)
+    .map((category) => ({
+      category,
+      groups: (category === "community"
+        ? communityProjects.length > 0 ? [{ id: "community-projects", name: "Community", items: communityProjects, group: null }] : []
+        : groupLibraries(matching, category, groups, userId)
+      ).filter((entry) => (selectedGroupId === null || entry.id === selectedGroupId) && (category === "community" ? entry.items.length > 0 : entry.items.length > 0 || !filtered)),
+    }))
+    .filter((section) => section.groups.length > 0);
+
+  const heading = HEADINGS[tab];
+  const groupTitle = tab !== "all" && selectedGroupId ? (navGroups[tab].find((entry) => entry.id === selectedGroupId)?.name ?? (selectedGroupId === GENERAL ? "General" : null)) : null;
+  const ownGroups = groups.filter((group) => group.canManage);
+  const loading = (projects.loading && !projects.data) || (projectGroups.loading && !projectGroups.data);
+
+  function renderGroup(category: LibraryCategory, entry: LibraryGroup) {
+    const key = `${category}:${entry.id}`;
+    const flat = category === "community";
+    const total = entry.items.length;
+    const open = flat || !collapsed[key];
+    const limit = limits[key] ?? PAGE;
+    // One card over the limit is shown as it is, rather than as a tile that stands for a single card.
+    const preview = !flat && selectedGroupId === null && total > PREVIEW + 1;
+    const first = flat ? entry.items.slice(0, limit) : selectedGroupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
+    // A library just made is always shown, even past the first page.
+    const freshItem = fresh ? entry.items.find((project) => project.id === fresh) : undefined;
+    const shown = freshItem && !first.includes(freshItem) ? [freshItem, ...first] : first;
+    const left = total - shown.length;
+    // Your own libraries can be dragged between your groups; your own groups can be dragged to reorder them.
+    const droppable = category === "mine";
+    const ownGroup = droppable && entry.group?.canManage ? entry.group : null;
+    const dropKey = `page:${entry.id}`;
+    const dropState = droppable ? drag.stateOf(dropKey) : null;
+    return (
+      <div
+        key={key}
+        {...(droppable ? drag.dropTarget(entry.id, dropKey, ownGroup !== null) : {})}
+        className={cn(
+          "space-y-2.5",
+          !flat && "relative rounded-xl transition-colors",
+          dropState === "library" ? "bg-primary/5 outline-2 outline-offset-4 outline-dashed outline-primary" : dropClass(dropState),
+          drag.active?.kind === "group" && drag.active.id === entry.id && "opacity-40",
+        )}
+      >
+        {!flat && <div className="flex items-center justify-between gap-3">
+          <h3 {...(ownGroup ? drag.groupHandle(ownGroup) : {})} title={ownGroup ? "Drag to reorder groups" : undefined} className={cn("group/head flex min-w-0 items-center", ownGroup && "cursor-grab active:cursor-grabbing")}>
+            {ownGroup && <GripVertical aria-hidden="true" className="-ml-5 mr-1 h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/head:opacity-100" />}
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setCollapsed((previous) => ({ ...previous, [key]: open }))}
+              className="-ml-1 flex min-w-0 items-center gap-2 rounded-lg py-1 pl-1 pr-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+              <Folder aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="truncate text-sm font-semibold">{entry.name}</span>
+              <span className="font-mono text-xs text-muted-foreground">{total}</span>
+            </button>
+          </h3>
+          {preview && (
+            <button type="button" onClick={() => select(category, entry.id)} className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+              View all {total}
+              <span className="sr-only"> in {entry.name}</span>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>}
+        {open && total === 0 && <p className="rounded-lg border border-dashed border-input px-4 py-3.5 text-[13px] text-muted-foreground">Empty group. Drag a library here, or create one and pick this group.</p>}
+        {open && total > 0 && (
+          <ul className={GRID}>
+            {shown.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                category={category}
+                currentUserId={userId}
+                highlight={query}
+                dragHandle={category === "mine" && project.owner.id === userId ? drag.libraryHandle(project) : undefined}
+                dragging={drag.active?.kind === "library" && drag.active.id === project.id}
+                fresh={category === "mine" && project.id === fresh}
+                onEdit={setEditing}
+                onDuplicate={handleDuplicate}
+                onShare={setSharing}
+                onToggleArchive={handleToggleArchive}
+                onToggleVisibility={setChangingVisibility}
+                onDelete={setDeleting}
+              />
+            ))}
+            {preview && (
+              <li className="flex">
+                <button
+                  type="button"
+                  onClick={() => select(category, entry.id)}
+                  className="flex min-h-30 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-input px-3 py-2.5 text-center hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  <span className="text-xl font-bold tracking-[-0.02em]">+{left}</span>
+                  <span className="text-[13px] text-muted-foreground">more in {entry.name}</span>
+                  <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary">
+                    View all
+                    <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+        {open && !preview && left > 0 && (
+          <div className="flex items-center justify-center gap-3 pt-3.5 text-[13px] text-muted-foreground">
+            <span>
+              Showing <span className="font-mono text-xs">{shown.length}</span> of <span className="font-mono text-xs">{total}</span>
+            </span>
+            <Button size="sm" onClick={() => setLimits((previous) => ({ ...previous, [key]: limit + PAGE }))}>
+              Load {Math.min(PAGE, left)} more
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderEmpty() {
+    if (sections.length > 0) return null;
+    if (filtered) {
+      // Icons may still be found, or were found: then this is not the whole answer.
+      if (query.length >= 2 && (iconQuery !== query || iconResults.loading || (iconResults.data?.total ?? 0) > 0)) return null;
+      return (
+        <div role="status" className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-input px-6 py-14 text-center text-sm text-muted-foreground">
+          <Search aria-hidden="true" className="h-6 w-6" />
+          Nothing matches that search. Try another name.
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-input px-6 py-14 text-center text-sm text-muted-foreground">
+        {selectedGroupId ? "This group is empty or no longer exists." : EMPTY[tab]}
+        {(tab === "all" || tab === "mine") && (
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            Create a library
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden pt-14.25 outline-none">
-      <h1 className="sr-only">Projects</h1>
-      {actionsSlot ? createPortal(headerButtons, actionsSlot) : null}
-      {!actionsSlot && <div className="flex justify-end px-4 pt-3 sm:px-6">{headerButtons}</div>}
+    <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden bg-canvas pt-12 outline-none md:flex-row">
+      <LibraryNav
+        tab={tab}
+        groupId={selectedGroupId}
+        groups={navGroups}
+        counts={counts}
+        onSelect={select}
+        onGroupCreated={(group) => {
+          projectGroups.reload();
+          select("mine", null);
+          showToast(`Created group “${group.name}”.`, "success");
+        }}
+        onRenameGroup={setRenamingGroup}
+        onDeleteGroup={setDeletingGroup}
+        drag={drag}
+        onMoveGroup={(group, by) => {
+          const at = ownGroupIds.indexOf(group.id);
+          const target = ownGroupIds[at + by];
+          if (target) void arrange(reorder(ownGroupIds, group.id, target, by < 0 ? "before" : "after"));
+        }}
+      />
 
-      <div role="region" aria-label="Project filters" className="flex w-full flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
-        <div className="relative w-64 max-w-full">
-          <label htmlFor="dashboard-search" className="sr-only">
-            Search Projects and Icons
-          </label>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            id="dashboard-search"
-            type="search"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Search projects, icons, Unicode or IDs"
-            autoComplete="off"
-            className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-[#1555E0] focus:shadow-[0_0_0_3px_rgba(21,85,224,0.2)] focus:outline-none"
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div role="region" aria-label="Library filters" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
+          <div className="mr-auto min-w-0">
+            {groupTitle && <p className="text-xs font-medium leading-tight text-primary">{heading.title}</p>}
+            <h1 className="truncate text-xl font-bold leading-tight tracking-[-0.02em]">{groupTitle ?? heading.title}</h1>
+            <p className="text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
+          </div>
+          <div className="relative min-w-45 flex-[1_1_280px] sm:flex-[0_1_280px]">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Search libraries and icons"
+              aria-label="Search libraries and icons"
+              autoComplete="off"
+              className="h-9 w-full rounded-lg border border-input bg-background pl-7.5 pr-3 text-[13px] placeholder:text-muted-foreground focus:outline-2 focus:outline-offset-2 focus:outline-ring"
+            />
+          </div>
+          <SegmentedGroup
+            label="Filter by type"
+            value={type}
+            onChange={(value) => setFilter("type", value, "all")}
+            options={[
+              { value: "all", label: "All", count: libraries.length },
+              { value: "sprite", label: "SVG Sprite", count: libraries.filter((project) => project.purpose === "sprite").length },
+              { value: "font", label: "Font", count: libraries.filter((project) => project.purpose === "font").length },
+            ]}
           />
+          <DropdownSelect
+            label="Status"
+            value={status}
+            onChange={(value) => setFilter("status", value, "all")}
+            options={optionsOf(STATUSES)}
+            title={`Status: ${STATUSES[status]}`}
+            showChevron={false}
+            triggerClassName={cn(iconTrigger, status !== "all" && "border-primary bg-primary/10 text-primary")}
+          >
+            <ListFilter aria-hidden="true" className="h-4 w-4" />
+          </DropdownSelect>
+          <DropdownSelect label="Sort By" value={sort} onChange={(value) => setFilter("sort", value, "updated")} options={optionsOf(SORTS)} title={`Sort: ${SORTS[sort]}`} showChevron={false} triggerClassName={iconTrigger}>
+            <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
+          </DropdownSelect>
+          <input type="file" accept=".zip,application/zip" aria-label="Library Export File" className="hidden" onChange={handleImportChosen} />
+          <Button variant="primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)}>
+            New library
+          </Button>
         </div>
 
-        <SegmentedGroup
-          label="Show"
-          value={scope}
-          onChange={(value) => setFilter("scope", value, "all")}
-          options={[
-            { value: "all", label: "All", count: byType.length },
-            { value: "private", label: "Private", count: byType.filter((project) => project.visibility === "private").length, icon: <Lock aria-hidden="true" className="h-3.5 w-3.5" /> },
-            { value: "public", label: "Public", count: byType.filter((project) => project.visibility === "public").length, icon: <Globe aria-hidden="true" className="h-3.5 w-3.5" /> },
-          ]}
-        />
-        <SegmentedGroup
-          label="Type"
-          value={purpose}
-          onChange={(value) => setFilter("type", value, "all")}
-          options={[
-            { value: "all", label: "All Types", count: byVisibility.length},
-            { value: "sprite", label: "Sprites", count: byVisibility.filter((project) => project.purpose === "sprite").length, icon: <Shapes aria-hidden="true" className="h-3.5 w-3.5" /> },
-            { value: "font", label: "Fonts", count: byVisibility.filter((project) => project.purpose === "font").length, icon: <Type aria-hidden="true" className="h-3.5 w-3.5" /> },
-          ]}
-        />
-        <DropdownSelect
-          label="Status"
-          value={status}
-          onChange={(value) => setFilter("status", value, "active")}
-          options={[
-            { value: "active", label: "Published" },
-            { value: "archived", label: "Draft" },
-            { value: "all", label: "Both" },
-          ]}
-          rootClassName="ml-auto"
-          triggerClassName="inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-background pl-3 pr-3 text-sm font-medium transition-colors hover:bg-accent"
-        >
-          {status === "archived" ? "Draft" : status === "all" ? "Both" : "Published"}
-        </DropdownSelect>
-        {/* The sort choice is a filter icon; the list of choices opens from it. */}
-        <DropdownSelect
-          label="Sort By"
-          value={sort}
-          onChange={(value) => setFilter("sort", value, "updated")}
-          options={(Object.keys(SORT_LABELS) as Array<keyof typeof SORT_LABELS>).map((value) => ({ value, label: SORT_LABELS[value] }))}
-          title={`Sort: ${SORT_LABELS[sort]}`}
-          showChevron={false}
-          triggerClassName="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-input bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
-        </DropdownSelect>
-      </div>
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside aria-label="Workspace" className="hidden min-h-0 w-56 shrink-0 flex-col border-r border-border bg-background md:flex">
-          <div className="flex shrink-0 items-center justify-between pb-2 pl-4 pr-2 pt-4">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Workspace</h2>
-            {/* <button type="button" aria-label="Create group" title="Create group" onClick={() => setGroupDialog({ mode: "create" })} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-              <Plus aria-hidden="true" className="h-4 w-4" />
-            </button> */}
-          </div>
-          <nav aria-label="Workspace projects" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-4">
-            <button type="button" aria-current={groupFilter === null ? "page" : undefined} onClick={() => setFilter("group", "all", "all")} className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === null ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
-              <LayoutGrid aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">All projects</span>
-              <span className="text-[11px] tabular-nums text-muted-foreground">{total}</span>
-            </button>
-            <button type="button" aria-current={groupFilter === "ungrouped" ? "page" : undefined} onClick={() => setFilter("group", "ungrouped", "all")} className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === "ungrouped" ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
-              <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">Ungrouped</span>
-              <span className="text-[11px] tabular-nums text-muted-foreground">{ungroupedCount}</span>
-            </button>
-            <hr className="border-border" />
-            {groups.map((group) => (
-              <div key={group.id} className="flex items-center gap-1">
-                <button type="button" aria-label={`Show projects in ${group.name}`} aria-current={groupFilter === group.id ? "page" : undefined} onClick={() => setFilter("group", group.id, "all")} className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors", groupFilter === group.id ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-accent")}>
-                  <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{group.name}</span>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.projectCount}</span>
-                </button>
-                <ActionMenu label={`More options for ${group.name}`} actions={groupMenuActions(group)} className="shrink-0" />
+        <div ref={scroller} role="region" aria-label="Library results" className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-col gap-5">
+            {projects.error && !projects.data ? (
+              <div role="alert" className="rounded-xl border border-destructive/40 bg-card p-6 text-center">
+                <p className="font-medium text-destructive">{projects.error.message}</p>
+                <Button className="mt-3" onClick={projects.reload}>
+                  Try Again
+                </Button>
               </div>
-            ))}
-            {projectGroups.error && (
-              <p role="alert" className="px-2.5 pt-2 text-xs text-destructive">
-                Could not load groups. <button type="button" className="underline" onClick={projectGroups.reload}>Retry</button>
-              </p>
-            )}
-          </nav>
-          <div className="shrink-0 border-t border-border p-3">
-            <button type="button" onClick={() => setGroupDialog({ mode: "create" })} className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-border border-primary px-3 text-xs font-medium text-foreground text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
-              <FolderPlus aria-hidden="true" className="h-4 w-4 text-primary" />
-              Create New Group
-            </button>
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <nav aria-label="Workspace groups" className="flex gap-2 overflow-x-auto border-b border-border px-4 py-2 md:hidden">
-            <button type="button" aria-pressed={groupFilter === null} onClick={() => setFilter("group", "all", "all")} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">All projects</button>
-            <button type="button" aria-pressed={groupFilter === "ungrouped"} onClick={() => setFilter("group", "ungrouped", "all")} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">Ungrouped</button>
-            {groups.map((group) => (
-              <div key={group.id} className="flex shrink-0 items-center gap-0.5">
-                <button type="button" aria-label={`Show projects in ${group.name}`} aria-pressed={groupFilter === group.id} onClick={() => setFilter("group", group.id, "all")} className="rounded-md px-2.5 py-1.5 text-xs hover:bg-accent">{group.name}</button>
-                <ActionMenu label={`More options for ${group.name}`} actions={groupMenuActions(group)} />
-              </div>
-            ))}
-            <button type="button" onClick={() => setGroupDialog({ mode: "create" })} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10">
-              <FolderPlus aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />New group
-            </button>
-          </nav>
-          <div role="region" aria-label="Project Results" className={cn("min-h-0 flex-1 p-6", loadingProjectShimmer ? "overflow-hidden" : "overflow-y-auto", (nothingFound || searching) && "flex flex-col")}>
-        {searching ? (
-          <div role="status" aria-live="polite" className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-            <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-primary" />
-            <span className="text-sm font-medium">Loading…</span>
-          </div>
-        ) : (
-          <>
-        {showIcons && (
-          <h2 className="mb-4 text-2xl font-semibold">
-            Search results for “{search}”
-          </h2>
-        )}
-        {nothingFound ? (
-          <div role="status" className="flex flex-1 flex-col items-center justify-center text-center">
-            <p className="text-base font-semibold">No icons or projects match</p>
-            <p className="mt-1 text-sm text-muted-foreground">Try a different search or filter.</p>
-          </div>
-        ) : (
-          <>
-        {showIcons && (
-          <section aria-labelledby="icon-results-title">
-            <h2 id="icon-results-title" className="flex mb-3 items-center gap-2 text-lg font-semibold">
-              Icons
-              {iconResults.data && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{iconResults.data.total}</span>}
-            </h2>
-            <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
-              {iconResults.error ? <span className="mt-1 block text-destructive">{iconResults.error.message}</span> : iconResults.loading && !iconResults.data ? <span className="mt-1 block">Searching…</span> : <span className="sr-only">{pluralize(iconResults.data?.total ?? 0, "icon")} found</span>}
-            </div>
-            {(iconResults.data?.icons.length ?? 0) > 0 ? (
-              <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {iconResults.data?.icons.map((icon) => (
-                  <li key={icon.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
-                    <SvgPreview svg={icon.svg ?? ""} size={36} className="rounded-md bg-muted p-1.5" center />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
-                        <HighlightText text={icon.name} query={search} />
-                      </p>
-                      {icon.project && (
-                        <div className="flex min-w-0 items-center gap-2">
-                          <Link to={`/projects/${icon.project.id}`} className="min-w-0 truncate rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-                            {icon.project.name}
-                          </Link>
-                          <PurposeBadge purpose={icon.project.purpose} />
-                        </div>
-                      )}
-                    </div>
-                    <Button size="sm" onClick={() => setCopying(icon)} aria-label={`Copy ${icon.name} to a Project`}>
-                      Copy
-                    </Button>
+            ) : loading ? (
+              <ul aria-busy="true" aria-label="Loading libraries" className={GRID}>
+                {Array.from({ length: 8 }, (_, index) => (
+                  <li key={index} aria-hidden="true" className="space-y-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm">
+                    <div className="skeleton-shimmer h-5.5 w-20 rounded-full" />
+                    <div className="skeleton-shimmer h-10.5 rounded-lg" />
+                    <div className="skeleton-shimmer h-4 w-2/3 rounded" />
+                    <div className="skeleton-shimmer h-3 w-1/2 rounded" />
                   </li>
                 ))}
               </ul>
-            ) : iconResults.data && !iconResults.error && (
-             <div className="rounded-2xl border border-dashed border-border p-10 text-center">
-              <p className="text-base font-semibold">No icons match</p>
-              <p className="mt-1 text-sm text-muted-foreground">Try a different search or filter.</p>
-            </div>
-            )
-          }
-          </section>
-        )}
-
-        <section aria-labelledby="projects-title" className={showIcons ? "mt-8" : ""}>
-          {showIcons && (
-            <h2 id="projects-title" className="mb-3 flex items-center gap-2 text-lg font-semibold">
-              Projects
-              {projects.data && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{list.length}</span>}
-            </h2>
-          )}
-          {!showIcons && (
-            <h2 id="projects-title" className="sr-only">
-              Project List
-            </h2>
-          )}
-
-          {projects.error && !projects.data ? (
-            <div role="alert" className="rounded-xl border border-destructive/40 bg-card p-6 text-center">
-              <p className="font-medium text-destructive">{projects.error.message}</p>
-              <Button className="mt-3" onClick={projects.reload}>
-                Try Again
-              </Button>
-            </div>
-          ) : loadingProjectShimmer ? (
-            <div aria-busy="true" aria-label="Loading Projects" className="space-y-8">
-              {["ungrouped", ...groups.map((group) => group.id)].map((section) => (
-                <section key={section} aria-hidden="true">
-                  {(
-                    <div className="mb-3 flex items-center gap-2">
-                      <div className="skeleton-shimmer h-4 w-4 rounded" />
-                      <div className="skeleton-shimmer h-4 w-20 rounded" />
-                      <div className="skeleton-shimmer h-4 w-7 rounded-full" />
+            ) : (
+              <>
+                {projectGroups.error && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Could not load groups.{" "}
+                    <button type="button" className="underline" onClick={projectGroups.reload}>
+                      Try Again
+                    </button>
+                  </p>
+                )}
+                {renderEmpty()}
+                {sections.map(({ category, groups: entries }) => {
+                  const { title, text, Icon } = SECTIONS[category];
+                  return (
+                    <section key={category} aria-labelledby={`library-${category}`} className="space-y-3.5">
+                      <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
+                        <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <h2 id={`library-${category}`} className="shrink-0 text-[15px] font-semibold tracking-[-0.01em]">
+                          {title}
+                        </h2>
+                        <span className="truncate text-[13px] text-muted-foreground">{text}</span>
+                      </div>
+                      {entries.map((entry) => renderGroup(category, entry))}
+                    </section>
+                  );
+                })}
+                {(iconsFound || (showIcons && iconResults.error)) && (
+                  <section aria-labelledby="icon-results-title">
+                    <h2 id="icon-results-title" className="flex mb-3 items-center gap-2 text-lg font-semibold">
+                      Icons
+                      {iconResults.data && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{iconResults.data.total}</span>}
+                    </h2>
+                    <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                      {iconResults.error ? <span className="mt-1 block text-destructive">{iconResults.error.message}</span> : iconResults.loading && !iconResults.data ? <span className="mt-1 block">Searching…</span> : <span className="sr-only">{pluralize(iconResults.data?.total ?? 0, "icon")} found</span>}
                     </div>
-                  )}
-                  <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-                    {Array.from({ length: PROJECTS_PER_GROUP_PREVIEW }, (_, i) => (
-                      <li key={`${section ?? "all"}-${i}`} aria-hidden="true" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3.5 shadow-sm">
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="skeleton-shimmer h-4 w-14 rounded-md" />
-                          <div className="skeleton-shimmer h-5 w-5 rounded" />
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <div className="skeleton-shimmer h-7 w-7 shrink-0 rounded-lg" />
-                          <div className="skeleton-shimmer h-4 flex-1 rounded" />
-                        </div>
-                        <div className="skeleton-shimmer -mt-1 h-3 w-3/4 rounded" />
-                        <div className="skeleton-shimmer min-h-9 rounded-lg" />
-                        <div className="skeleton-shimmer h-3 w-1/2 rounded" />
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          ) : list.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border p-10 text-center">
-              <p className="text-base font-semibold">{filtersActive ? "No projects match." : "You have no projects yet."}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{filtersActive ? "Try a different search or filter." : "Create a project to start collecting icons."}</p>
-              {!filtersActive && (
-                <Button variant="primary" className="mt-4" onClick={() => setForm({ mode: "create" })}>
-                  New Project
-                </Button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="space-y-8">
-                {workspaceSections.map((section) => (
-                  <section key={section.id} aria-labelledby={`workspace-group-${section.id}`}>
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <h3 id={`workspace-group-${section.id}`} className="flex min-w-0 items-center gap-2 text-sm font-bold text-foreground">
-                        {section.id === "ungrouped" ? <Layers aria-hidden="true" className="h-4 w-4 shrink-0" /> : <Layers aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />}
-                        <span className="truncate">{section.title}</span>
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{section.items.length}</span>
-                      </h3>
-                      {groupFilter !== section.id && (
-                        <button type="button" onClick={() => setFilter("group", section.id, "all")} className="shrink-0 rounded-sm border border-primary py-1 px-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
-                          View group <span aria-hidden="true">&gt;&gt;</span>
-                          <span className="sr-only"> {section.title}</span>
-                        </button>
-                      )}
-                    </div>
-                    {renderCards(
-                      groupFilter === section.id
-                        ? section.items
-                        : section.items.slice(0, PROJECTS_PER_GROUP_PREVIEW),
-                    )}
+                    {(iconResults.data?.icons.length ?? 0) > 0 ? (
+                      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {iconResults.data?.icons.map((icon) => (
+                          <li key={icon.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
+                            <SvgPreview svg={icon.svg ?? ""} size={36} className="rounded-md bg-muted p-1.5" center />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold">
+                                <HighlightText text={icon.name} query={iconQuery} />
+                              </p>
+                              {icon.project && (
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <Link to={`/projects/${icon.project.id}`} className="min-w-0 truncate rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                                    {icon.project.name}
+                                  </Link>
+                                  <PurposeBadge purpose={icon.project.purpose} />
+                                </div>
+                              )}
+                            </div>
+                            <Button size="sm" onClick={() => setCopying(icon)} aria-label={`Copy ${icon.name} to a Library`}>
+                              Copy
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </section>
-                ))}
-              </div>
-              {groupFilter === null && total > list.length && <p className="mt-4 text-center text-sm text-muted-foreground">Showing the first {list.length} of {total} projects. Use the search to narrow them down.</p>}
-            </>
-          )}
-        </section>
-          </>
-        )}
-          </>
-        )}
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
-      <ProjectFormDialog
-        open={form !== null}
-        mode={form?.mode ?? "create"}
-        project={form?.mode === "edit" ? form.project : undefined}
-        groups={groups}
-        onClose={() => setForm(null)}
-        onSaved={(saved) => {
+
+      <NewLibraryDialog
+        open={creating}
+        groups={ownGroups}
+        defaultGroupId={ownGroups.find((group) => group.id === selectedGroupId)?.id ?? null}
+        takenNames={(projects.data ?? []).filter((project) => inCategory(project, "mine", currentUser?.id ?? "")).map((project) => project.name)}
+        onClose={() => setCreating(false)}
+        onGroupCreated={() => projectGroups.reload()}
+        onCreated={(created) => {
+          // Close the box first: a message shown while a dialog is open is placed inside it and goes away with it.
+          flushSync(() => setCreating(false));
           projects.reload();
           projectGroups.reload();
-          if (form?.mode === "create") setFilter("group", saved.groupId ?? "ungrouped", "all");
-          showToast(form?.mode === "edit" ? `Saved “${saved.name}”.` : `Created “${saved.name}”.`, "success", form?.mode === "edit" ? undefined : [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${saved.id}`) }]);
+          // Opens the group it was made in (General when none), with nothing filtered out, and points at the new card.
+          const where = created.groupId ?? GENERAL;
+          setSearchText("");
+          setCollapsed((previous) => ({ ...previous, [`mine:${where}`]: false }));
+          setParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.set("tab", "mine");
+            next.set("group", where);
+            next.delete("type");
+            next.delete("status");
+            return next;
+          });
+          setFresh(created.id);
+          const groupName = created.groupId ? ownGroups.find((group) => group.id === created.groupId)?.name : null;
+          showToast(`Created “${created.name}”${groupName ? ` in “${groupName}”` : created.groupId ? "" : " in General"}.`, "success", [{ label: "Open", type: "primary", onClick: () => navigate(`/projects/${created.id}`) }]);
         }}
       />
-      {groupDialog?.mode === "create" && (
+      <ProjectFormDialog
+        project={editing}
+        onClose={() => setEditing(null)}
+        onSaved={(saved) => {
+          projects.reload();
+          flushSync(() => setEditing(null));
+          showToast(`Saved “${saved.name}”.`, "success");
+        }}
+      />
+      {renamingGroup && (
         <ProjectGroupDialog
           open
-          mode="create"
-          onClose={() => setGroupDialog(null)}
+          group={renamingGroup}
+          onClose={() => setRenamingGroup(null)}
           onSaved={(name) => {
             projectGroups.reload();
-            flushSync(() => setGroupDialog(null));
-            showToast(`Created group “${name}”.`, "success");
-          }}
-        />
-      )}
-      {groupDialog?.mode === "rename" && (
-        <ProjectGroupDialog
-          open
-          mode="rename"
-          group={groupDialog.group}
-          onClose={() => setGroupDialog(null)}
-          onSaved={(name) => {
-            projectGroups.reload();
-            flushSync(() => setGroupDialog(null));
+            flushSync(() => setRenamingGroup(null));
             showToast(`Renamed group to “${name}”.`, "success");
           }}
         />
       )}
       <ConfirmDialog
         open={deletingGroup !== null}
-        title="Delete project group"
+        title="Delete group"
         message={
           deletingGroup
-            ? `${pluralize(deletingGroup.projectCount, "project")} will become ungrouped. No projects will be deleted.`
+            ? `${pluralize(deletingGroup.projectCount, "library", "libraries")} will move to General. No libraries will be deleted.`
             : ""
         }
         confirmLabel="Delete group"
@@ -511,13 +611,13 @@ export default function DashboardPage() {
           await deleteProjectGroup(deletingGroup.id);
           projects.reload();
           projectGroups.reload();
-          if (groupFilter === deletingGroup.id) setFilter("group", "all", "all");
-          showToast(`Deleted group “${deletingGroup.name}”. Its projects are now ungrouped.`, "success");
+          if (groupId === deletingGroup.id) select(tab, null);
+          showToast(`Deleted group “${deletingGroup.name}”. Its libraries are now in General.`, "success");
         }}
       />
       <ConfirmDialog
         open={deleting !== null}
-        title="Delete Project"
+        title="Delete library"
         size="md"
         message={
           <>
@@ -525,7 +625,7 @@ export default function DashboardPage() {
               <p className="pb-3">Are you sure you want to permanently delete <span className="font-semibold">“{deleting?.name}”</span>? This action cannot be undone.</p>
               <div>
                 <div className="list-disc space-y-1">
-                  Deleting this project will permanently remove
+                  Deleting this library will permanently remove
                   <span className="font-semibold"> {
                     pluralize(deleting?.iconCount ?? 0, "icon")
                   }</span> and all folders associated with it.
@@ -535,7 +635,7 @@ export default function DashboardPage() {
             </div>
           </>
         }
-        confirmLabel="Delete Project"
+        confirmLabel="Delete library"
         destructive
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
@@ -546,35 +646,19 @@ export default function DashboardPage() {
           showToast(`Deleted “${deleting.name}”.`, "success");
         }}
       />
-      <ConfirmDialog
-        open={changingVisibility !== null}
-        title={changingVisibility?.visibility === "public" ? "Make Project Private" : "Make Project Public"}
-        size="md"
-        message={
-          changingVisibility?.visibility === "public" ? (
-            <p>
-              Are you sure you want to make <span className="font-semibold">“{changingVisibility?.name}”</span> private? Only project owners and administrators will be able to view and access this project.
-            </p>
-          ) : (
-            <p>
-              Are you sure you want to make <span className="font-semibold">“{changingVisibility?.name}”</span> public? Anyone signed in to IconVault can view this project, open it, and copy its icons.
-            </p>
-          )
-        }
-        confirmLabel={changingVisibility?.visibility === "public" ? "Make Private" : "Make Public"}
+      <VisibilityDialog
+        library={changingVisibility}
         onClose={() => setChangingVisibility(null)}
-        onConfirm={async () => {
-          if (!changingVisibility) return;
-          const { id, name } = changingVisibility;
-          const visibility = changingVisibility.visibility === "public" ? "private" : "public";
-          await updateProject(id, { visibility });
+        onChanged={(library, visibility) => {
           projects.reload();
+          projectGroups.reload();
           // Close the dialog first: a toast raised while a dialog is open is placed inside it and disappears when the dialog closes.
           flushSync(() => setChangingVisibility(null));
-          showToast(`“${name}” is now ${visibility}.`, "success");
+          showToast(visibility === "organization" ? `“${library.name}” is now in Sync Community.` : `“${library.name}” is now private.`, "success");
         }}
       />
-      <ShareProjectDialog open={sharing !== null} project={sharing} onClose={() => setSharing(null)} />
+      {/* The newest copy from the list, so the box follows a change of general access. */}
+      <ShareProjectDialog open={sharing !== null} project={projects.data?.find((project) => project.id === sharing?.id) ?? sharing} onClose={() => setSharing(null)} onChanged={projects.reload} />
       <CopyToProjectDialog
         open={copying !== null}
         icon={copying}

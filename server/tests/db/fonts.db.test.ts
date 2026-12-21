@@ -34,6 +34,52 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
   const build = (token: string, projectId: string, body: Record<string, unknown> = {}) => h.call(token, "POST", `/api/projects/${projectId}/font/build`, body);
   const codepointsOf = async (projectId: string) => Object.fromEntries((await Icon.find({ projectId, deletedAt: null }).lean()).map((i) => [i.slug, i.codepoint]));
 
+  describe("the Unicode starting point", () => {
+    const setStart = (token: string, projectId: string, startCodepoint: string) => h.call(token, "PUT", `/api/projects/${projectId}/start-codepoint`, { startCodepoint });
+
+    it("starts at E001, renumbers every icon in its current order with no gaps, and uploads continue after them", async () => {
+      const p = await makeProject(owner.token, { name: "Renumber" });
+      assert.equal(p.startCodepoint, "E001");
+      await upload(owner.token, p.id, { home: STAR, search: BOX, user: CIRCLE });
+      await Icon.updateOne({ projectId: p.id, slug: "user" }, { $set: { codepoint: "F000" } });
+      const trashed = (await upload(owner.token, p.id, { old: BOX })).created[0];
+      assert.equal((await h.call(owner.token, "DELETE", `/api/icons/${trashed.id}`)).status, 200);
+
+      const r = await setStart(owner.token, p.id, "e101");
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body, { startCodepoint: "E101", renumbered: 4 });
+      assert.deepEqual(await codepointsOf(p.id), { home: "E101", search: "E102", user: "E103" });
+      assert.equal((await Icon.findById(trashed.id).lean())?.codepoint, "E104");
+      assert.equal((await h.call(owner.token, "GET", `/api/projects/${p.id}`)).body.startCodepoint, "E101");
+
+      await upload(owner.token, p.id, { next: STAR });
+      assert.equal((await codepointsOf(p.id)).next, "E105");
+    });
+
+    it("lets a new library's first upload begin at its starting point", async () => {
+      const p = await makeProject(owner.token, { name: "Fresh start" });
+      assert.equal((await setStart(owner.token, p.id, "E000")).status, 200);
+      await upload(owner.token, p.id, { first: STAR, second: BOX });
+      assert.deepEqual(await codepointsOf(p.id), { first: "E000", second: "E001" });
+    });
+
+    it("refuses values outside the font range, starting points with no room, sprite libraries and people who cannot manage", async () => {
+      const p = await makeProject(owner.token, { name: "Guarded start" });
+      await upload(owner.token, p.id, { a: STAR, b: BOX });
+      assert.equal((await setStart(owner.token, p.id, "D000")).status, 400);
+      assert.equal((await setStart(owner.token, p.id, "E0")).status, 400);
+      const full = await setStart(owner.token, p.id, "F8FF");
+      assert.equal(full.status, 400);
+      assert.match(full.body.error ?? JSON.stringify(full.body), /F8FE or lower/);
+      assert.deepEqual(await codepointsOf(p.id), { a: "E001", b: "E002" });
+      const sprite = await makeProject(owner.token, { name: "Sprite start", purpose: "sprite" });
+      assert.equal((await setStart(owner.token, sprite.id, "E101")).status, 400);
+      assert.equal((await setStart(other.token, p.id, "E101")).status, 404);
+      const pub = await makeProject(owner.token, { name: "Public start", visibility: "organization" });
+      assert.equal((await setStart(other.token, pub.id, "E101")).status, 403);
+    });
+  });
+
   describe("building", () => {
     it("needs sign-in and a project you can see", async () => {
       const p = await makeProject(owner.token);
@@ -145,7 +191,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
     });
 
     it("lets a viewer of a public project build, without changing the project", async () => {
-      const p = await makeProject(owner.token, { visibility: "public" });
+      const p = await makeProject(owner.token, { visibility: "organization" });
       await upload(owner.token, p.id, { a: STAR, b: BOX });
       const r = await build(other.token, p.id);
       assert.equal(r.status, 200);
@@ -259,7 +305,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
 
     it("only editors can change a character", async () => {
       const { p, byslug } = await setup();
-      await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "public" });
+      await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "organization" });
       assert.equal((await h.call(other.token, "PATCH", `/api/icons/${await byslug("star")}`, { codepoint: "E701" })).status, 403);
     });
   });
@@ -402,7 +448,7 @@ describe("icon fonts (HTTP, throwaway database)", { skip: hasDatabase ? false : 
     });
 
     it("needs editing rights and a real font", async () => {
-      const p = await makeProject(owner.token, { visibility: "public" });
+      const p = await makeProject(owner.token, { visibility: "organization" });
       assert.equal((await importFont(null, p.id, fontBytes)).status, 401);
       assert.equal((await importFont(other.token, p.id, fontBytes)).status, 403);
       const hidden = await makeProject(owner.token);

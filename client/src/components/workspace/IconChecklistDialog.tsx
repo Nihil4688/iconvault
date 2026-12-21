@@ -390,7 +390,7 @@ function Checklist({
         {visible.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
             {icons.length === 0
-              ? "This project has no icons yet."
+              ? "This library has no icons yet."
               : view === "selected" && !search && folderFilter === "all"
                 ? "Nothing is selected."
                 : "No icons match."}

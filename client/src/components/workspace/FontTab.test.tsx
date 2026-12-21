@@ -84,6 +84,27 @@ beforeEach(() => {
   vi.mocked(fontsApi.listFontBuilds).mockResolvedValue([]);
 });
 
+describe("the Unicode starting point", () => {
+  it("shows the library's starting point read only, points to Settings, and builds from it", async () => {
+    buildFont.mockImplementation(() => new Promise(() => {}));
+    setup({ project: makeDetail({ id: "p1", name: "Feather Icons", prefix: "fth", purpose: "font", iconCount: 2, startCodepoint: "E200" }) });
+    const field = screen.getByRole("textbox", { name: "Unicode Starting Point" });
+    expect(field).toHaveValue("E200");
+    expect(field).toHaveAttribute("readonly");
+    expect(screen.getByText(/Read only\. Change it in this library's Settings/)).toBeInTheDocument();
+    await userEvent.type(field, "1");
+    expect(field).toHaveValue("E200");
+    await waitFor(() => expect(buildFont).toHaveBeenCalledWith("p1", expect.objectContaining({ startCodepoint: "E200" })));
+    expect(buildFont).not.toHaveBeenCalledWith("p1", expect.objectContaining({ reassignCodepoints: true }));
+  });
+
+  it("tells people who cannot manage the library that the owner sets it", () => {
+    buildFont.mockImplementation(() => new Promise(() => {}));
+    setup({ project: makeDetail({ id: "p1", purpose: "font", iconCount: 2, access: READ_ONLY }) });
+    expect(screen.getByText("Read only. The library owner sets it in Settings.")).toBeInTheDocument();
+  });
+});
+
 describe("building", () => {
   it("shows a shimmer placeholder while the initial font build is loading", () => {
     buildFont.mockImplementation(() => new Promise(() => {}));
@@ -94,7 +115,7 @@ describe("building", () => {
     expect(loading.querySelectorAll(".skeleton-shimmer").length).toBeGreaterThan(10);
   });
 
-  it("starts from the project's name and prefix with the usual formats", () => {
+  it("starts from the library's name and prefix with the usual formats", () => {
     setup();
     expect(screen.getByLabelText("Font name")).toHaveValue("FeatherIcons");
     expect(screen.getByLabelText("Class prefix")).toHaveValue("fth");
@@ -318,7 +339,7 @@ describe("the codepoint mapping table", () => {
     expect(await screen.findByText("Cleared the character of Home. Rebuilding the font.")).toBeInTheDocument();
   });
 
-  it("is read-only for people who cannot edit the project", async () => {
+  it("is read-only for people who cannot edit the library", async () => {
     await open({ project: makeDetail({ id: "p1", purpose: "font", iconCount: 2, access: READ_ONLY }) });
     const table = screen.getByRole("table", { name: "Stable Unicode codepoints mapping" });
     expect(within(table).queryByRole("textbox")).not.toBeInTheDocument();
@@ -350,7 +371,7 @@ describe("a font built on the Icons screen", () => {
     await waitFor(() => expect(peekCachedBuild("p1")).toBeNull());
   });
 
-  it("starts unbuilt when the waiting build belongs to another project or is gone (after a reload)", () => {
+  it("starts unbuilt when the waiting build belongs to another library or is gone (after a reload)", () => {
     cacheBuild({ projectId: "other", build: built(), family: "iconfont-preview-79", loaded: true });
     setup({}, { iconIds: ["a", "b"], built: true });
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -417,7 +438,7 @@ describe("the page layout", () => {
     expect(screen.queryByText(/Every icon becomes one character/)).not.toBeInTheDocument();
   });
 
-  it("puts the actions into the project bar when there is one", () => {
+  it("puts the actions into the library bar when there is one", () => {
     const slot = document.createElement("div");
     document.body.appendChild(slot);
     setup({ actionsSlot: slot });
@@ -437,7 +458,7 @@ describe("the page layout", () => {
   it("says how many icons will be compiled for all, a folder or a choice", async () => {
     setup({ project: makeDetail({ id: "p1", prefix: "fth", purpose: "font", iconCount: 9 }), folderList: { folders: [makeFolder({ id: "ui", name: "UI", iconCount: 4 })], uncategorizedCount: 5 } });
     const scope = screen.getByRole("region", { name: "1. Scope selection" });
-    expect(within(scope).getByRole("radio", { name: "Whole project (9 icons)" })).toBeChecked();
+    expect(within(scope).getByRole("radio", { name: "Whole library (9 icons)" })).toBeChecked();
     expect(within(scope).getByText("9 / 9")).toBeInTheDocument();
     await userEvent.click(within(scope).getByRole("radio", { name: /selected folder/i }));
     await userEvent.click(within(scope).getByRole("button", { name: /^Folder:/ }));
@@ -451,7 +472,7 @@ describe("the page layout", () => {
     await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
     await userEvent.click(screen.getByRole("button", { name: /^Folder:/ }));
 
-    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Project Root)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "Uncategorized (Library Root)" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitemradio", { name: /^UI/ })).toBeInTheDocument();
   });
 
@@ -504,7 +525,7 @@ describe("the page layout", () => {
     await userEvent.click(screen.getByRole("radio", { name: /selected folder/i }));
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(buildFont).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("radio", { name: /^Whole project/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /^Whole library/ }));
     await new Promise((resolve) => setTimeout(resolve, 120));
     buildFont.mockClear();
     await userEvent.type(screen.getByLabelText("Base class"), "9bad");
@@ -557,7 +578,7 @@ describe("chosen icons and the checklist", () => {
 
   it("ignores a damaged hand-over", () => {
     setup({}, { iconIds: "nope" });
-    expect(screen.getByRole("radio", { name: /^Whole project/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^Whole library/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Selected icons (0)" })).not.toBeChecked();
   });
 
@@ -616,10 +637,10 @@ describe("the built font", () => {
   });
 
   it("reports a failed download", async () => {
-    vi.mocked(fontsApi.downloadFont).mockRejectedValue(new ApiError("Project not found.", 404));
+    vi.mocked(fontsApi.downloadFont).mockRejectedValue(new ApiError("Library not found.", 404));
     await open();
     await userEvent.click(screen.getByRole("button", { name: "Download font" }));
-    expect(await screen.findByText("Project not found.")).toBeInTheDocument();
+    expect(await screen.findByText("Library not found.")).toBeInTheDocument();
   });
 
   it("filters a long list of characters", async () => {
@@ -688,7 +709,7 @@ describe("building automatically", () => {
     await waitFor(() => expect(buildFont).toHaveBeenCalledTimes(2));
   });
 
-  it("does not build a project that has no icons", async () => {
+  it("does not build a library that has no icons", async () => {
     setup(withIcons({ project: makeDetail({ id: "p1", purpose: "font", iconCount: 0 }) }));
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(buildFont).not.toHaveBeenCalled();

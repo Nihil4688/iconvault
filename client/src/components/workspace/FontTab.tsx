@@ -7,7 +7,6 @@ import type { BuildFontInput, FontBuildResult, FontCodepoint, FontFormat } from 
 import { useToast } from "../../context/ToastContext";
 import { useLocation } from "react-router-dom";
 import { useWorkspace } from "../../context/workspaceContext";
-import { useResource } from "../../hooks/useResource";
 import { copyText } from "../../lib/clipboard";
 import { codepointSearchTerm } from "../../lib/codepoint";
 import { clearCachedBuild, peekCachedBuild } from "../../lib/fontBuildCache";
@@ -17,7 +16,7 @@ import { defaultFontOptions } from "../../lib/fontDefaults";
 import { MAX_FONT_ICONS } from "../../lib/fontLimits";
 import { loadPreviewFont, nextPreviewFamily, unloadPreviewFont } from "../../lib/fontPreview";
 import { buildFolderTree, flattenFolderTree, totalIconCount } from "../../lib/folderTree";
-import { loadAllIcons, readBuildSelection } from "../../lib/loadAllIcons";
+import { readBuildSelection } from "../../lib/loadAllIcons";
 import { formatBytes, pluralize } from "../../lib/format";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
 import { Button } from "../ui/Button";
@@ -58,15 +57,13 @@ export default function FontTab() {
   const scope = scopeKind === "folder" ? folderChoice : scopeKind;
   // The same starting settings the Icons screen uses when it builds a font straight from a selection.
   const [defaults] = useState(() => defaultFontOptions(project));
-  const availableIcons = useResource(`font-codepoints:${project.id}`, () => loadAllIcons(project.id));
   const [fontName, setFontName] = useState(defaults.fontName);
   const [prefix, setPrefix] = useState(defaults.prefix);
   const [baseClass, setBaseClass] = useState(defaults.baseClass);
   // Bumped when a package was downloaded, so the build history reloads.
   const [historyVersion, setHistoryVersion] = useState(0);
-  const [startCodepoint, setStartCodepoint] = useState(defaults.startCodepoint);
-  const startCodepointRef = useRef(startCodepoint);
-  const [reassignCodepoints, setReassignCodepoints] = useState(false);
+  // Read only here: set in the library's Settings, which renumbers the icons from it.
+  const startCodepoint = project.startCodepoint || defaults.startCodepoint;
   const [formats, setFormats] = useState<FontFormat[]>(defaults.formats);
   const [fontHeight] = useState(String(defaults.fontHeight));
   const [descent] = useState(String(defaults.descent));
@@ -90,20 +87,6 @@ export default function FontTab() {
     }
   }, [adopted, result, showToast]);
   const [filter, setFilter] = useState("");
-
-  useEffect(() => {
-    if (!chosen || !availableIcons.data) return;
-    const selectedCodepoints = availableIcons.data
-      .filter((icon) => chosen.includes(icon.id) && icon.codepoint)
-      .map((icon) => Number.parseInt(icon.codepoint as string, 16))
-      .filter((codepoint) => Number.isInteger(codepoint))
-      .sort((a, b) => a - b);
-    if (selectedCodepoints.length === 0) return;
-    const next = selectedCodepoints[0].toString(16).toUpperCase().padStart(4, "0");
-    startCodepointRef.current = next;
-    setStartCodepoint(next);
-    setReassignCodepoints(false);
-  }, [chosen, availableIcons.data]);
 
   // Make sure the preview font of the shown build is registered (a build handed over from the Icons screen registered it there), and take it out again when the build is replaced or the section closes.
   const family = result?.family;
@@ -136,7 +119,6 @@ export default function FontTab() {
       prefix: prefix.trim(),
       baseClass: baseClass.trim(),
       startCodepoint: startCodepoint.trim().toUpperCase(),
-      ...(reassignCodepoints ? { reassignCodepoints: true } : {}),
       ...(Object.keys(codepointOverrides).length > 0 ? { codepointOverrides: Object.entries(codepointOverrides).map(([iconId, codepoint]) => ({ iconId, codepoint })) } : {}),
       fontHeight: height,
       descent: down,
@@ -179,7 +161,6 @@ export default function FontTab() {
       if (input.reassignCodepoints || built.codepoints.some((glyph) => glyph.isNew)) {
         const nextOverrides = { ...codepointOverrides, ...Object.fromEntries(built.codepoints.map((glyph) => [glyph.id, glyph.codepoint])) };
         setFontCodepointOverrides(nextOverrides);
-        if (input.reassignCodepoints && startCodepointRef.current === input.startCodepoint) setReassignCodepoints(false);
       }
     } catch (err) {
       if (mine === buildCount.current) setError(err instanceof Error ? err.message : "Could not build the font.");
@@ -189,7 +170,7 @@ export default function FontTab() {
   }
 
   function requestDownload() {
-    if (canEdit && project.visibility === "private" && scopeKind === "selected") {
+    if (canEdit && project.visibility !== "organization" && scopeKind === "selected") {
       setSaveVersionPromptOpen(true);
       return;
     }
@@ -300,7 +281,7 @@ export default function FontTab() {
         {!canEdit && (
           <p className="text-xs text-muted-foreground">
             You can build and download this font. The characters are not saved
-            on the project because you cannot change it.
+            on the library because you cannot change it.
           </p>
         )}
 
@@ -319,7 +300,7 @@ export default function FontTab() {
                     onChange={() => setScopeKind("all")}
                     className="h-4 w-4 accent-primary"
                   />
-                  {`Whole project (${pluralize(project.iconCount, "icon")})`}
+                  {`Whole library (${pluralize(project.iconCount, "icon")})`}
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -332,7 +313,7 @@ export default function FontTab() {
                   Selected Folder
                 </label>
                 {scopeKind === "folder" && (
-                  <FolderDropdownSelect id="font-scope-folder" rootLabel={project.uncategorizedName || "Uncategorized (Project Root)"} rootValue="root" showRootOption={folderList.uncategorizedCount > 0} showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
+                  <FolderDropdownSelect id="font-scope-folder" rootLabel={project.uncategorizedName || "Uncategorized (Library Root)"} rootValue="root" showRootOption={folderList.uncategorizedCount > 0} showCounts value={folderChoice} folders={folderList.folders} onChange={setFolderChoice} />
                 )}
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -433,14 +414,10 @@ export default function FontTab() {
             <TextField
               label="Unicode Starting Point"
               value={startCodepoint}
-              maxLength={4}
-              autoComplete="off"
-              hint="Controls where icon unicode assignments begin. Recommended range: E000-F8FF."
-              onChange={(event) => {
-                startCodepointRef.current = event.target.value;
-                setStartCodepoint(event.target.value);
-                setReassignCodepoints(true);
-              }}
+              readOnly
+              aria-readonly="true"
+              className="cursor-default bg-muted text-muted-foreground focus:border-input focus:shadow-none"
+              hint={project.access.canManage ? "Read only. Change it in this library's Settings, which updates every icon's Unicode value." : "Read only. The library owner sets it in Settings."}
             />
             <fieldset>
               <legend id="font-formats" className="text-sm font-semibold">
@@ -587,7 +564,7 @@ export default function FontTab() {
                 glyphs={shown.slice(0, 300)}
                 family={result?.loaded ? result.family : null}
                 canEdit={canEdit}
-                busy={building || reassignCodepoints}
+                busy={building}
                 onSave={saveCodepoint}
                 onCopyClass={(className) => {
                   const classes = built.baseClass

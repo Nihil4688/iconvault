@@ -98,13 +98,17 @@ export async function deleteUser(actor: SignedInActor, userId: Id, transferTo: I
   let deletedProjects = 0;
   let deletedIcons = 0;
   if (transferTo) {
-    transferredProjects = (await Project.updateMany({ ownerId: user._id }, { $set: { ownerId: transferTo, groupId: null } })).modifiedCount;
+    for (const project of await Project.find({ ownerId: user._id })) {
+      await changeOwner(project, transferTo);
+      transferredProjects += 1;
+    }
   } else {
     for (const project of await Project.find({ ownerId: user._id })) {
       deletedIcons += (await deleteProject(project)).deletedIcons;
       deletedProjects += 1;
     }
   }
+  await Project.updateMany({ "shares.userId": user._id }, { $pull: { shares: { userId: user._id } } }, { timestamps: false });
   await ProjectGroup.deleteMany({ ownerId: user._id });
   const tokens = await ApiToken.deleteMany({ userId: user._id });
   await User.deleteOne({ _id: user._id });
@@ -119,7 +123,7 @@ export async function adminStats() {
     User.countDocuments({ provider: "microsoft" }),
     Project.countDocuments({}),
     Project.countDocuments({ purpose: "sprite" }),
-    Project.countDocuments({ visibility: "public" }),
+    Project.countDocuments({ visibility: "organization" }),
     Project.countDocuments({ isArchived: true }),
     Icon.countDocuments({ deletedAt: null }),
     mongoose.connection.collection("font_builds").countDocuments({}),
@@ -166,12 +170,23 @@ export async function bulkDeleteProjects(projectIds: Id[]): Promise<BulkResult &
   return result;
 }
 
+// Hands the project over. People it is shared with keep their access; organization access stays only when the new owner is in that same organization.
+async function changeOwner(project: HydratedDocument<ProjectDoc>, toUserId: Id): Promise<void> {
+  const owner = await User.findById(toUserId).select({ organizationId: 1 }).lean();
+  if (project.visibility === "organization" && String(owner?.organizationId ?? "") !== String(project.organizationId ?? "")) {
+    project.visibility = "private";
+    project.organizationId = null;
+  }
+  project.ownerId = new mongoose.Types.ObjectId(toUserId);
+  project.groupId = null;
+  project.set("shares", project.shares.filter((share) => String(share.userId) !== String(toUserId)));
+  await project.save();
+}
+
 // Moves one project to another user. The new owner gets full control; the previous owner keeps only what the visibility rules give them.
 export async function transferProject(project: HydratedDocument<ProjectDoc>, toUserId: Id, actor: SignedInActor) {
   await loadUser(toUserId, "The new owner");
   if (String(project.ownerId) === String(toUserId)) throw new ConflictError("That user already owns this project.");
-  project.ownerId = new mongoose.Types.ObjectId(toUserId);
-  project.groupId = null;
-  await project.save();
+  await changeOwner(project, toUserId);
   return getProjectDetail(project, actor);
 }

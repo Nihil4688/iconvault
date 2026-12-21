@@ -13,8 +13,10 @@ import {
   fetchCurrentUser,
   loginWithGoogle as loginWithGoogleApi,
   loginWithMicrosoft as loginWithMicrosoftApi,
+  saveProfilePicture,
   type ServerUser,
 } from "../api/auth";
+import { fetchMicrosoftPhoto } from "../lib/microsoftPhoto";
 import { ApiError } from "../api/http";
 
 export type CurrentUser = {
@@ -125,6 +127,8 @@ type MsalInstance = {
     postLogoutRedirectUri?: string;
   }) => Promise<void>;
   getAllAccounts: () => MsalAccount[];
+  // Missing from the test double and very old builds.
+  acquireTokenSilent?: (request: { scopes: string[]; account: MsalAccount }) => Promise<{ accessToken?: string }>;
 };
 
 function readStoredSession(): StoredSession | null {
@@ -517,6 +521,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = toCurrentUser(user);
     setCurrentUser(next);
     persistSession({ user: next, token });
+
+    // Copy the profile photo afterwards, without making the sign-in wait or fail. It is skipped when the app may not read it without asking (User.Read).
+    const account = result.account ?? instance.getAllAccounts?.()[0];
+    if (account && instance.acquireTokenSilent) {
+      void instance
+        .acquireTokenSilent({ scopes: ["User.Read"], account })
+        .then(({ accessToken }) => (accessToken ? fetchMicrosoftPhoto(accessToken) : null))
+        .then(async (picture) => {
+          if (!picture) return;
+          const withPicture = toCurrentUser(await saveProfilePicture(token, picture));
+          // Someone else may have signed in, or this person out, in the meantime.
+          if (window.__svgCompilerSessionToken !== token) return;
+          setCurrentUser(withPicture);
+          persistSession({ user: withPicture, token });
+        })
+        .catch((err: unknown) => console.info("[auth] No Microsoft profile photo:", err instanceof Error ? err.message : err));
+    }
     return next;
   }, []);
 

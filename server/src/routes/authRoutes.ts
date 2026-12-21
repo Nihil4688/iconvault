@@ -6,6 +6,7 @@ import { verifyMicrosoftIdToken } from "../lib/microsoft.js";
 import { roleFor } from "../lib/admins.js";
 import { signSession } from "../lib/session.js";
 import { ensureConnected } from "../config/db.js";
+import { googleOrganization, microsoftOrganization, organizationIdFor } from "../services/organizationService.js";
 import User, { type UserDoc } from "../models/User.js";
 
 const router = Router();
@@ -72,6 +73,7 @@ router.post("/google", async (req: Request, res: Response) => {
   // Upsert the user in the database and issue a session token.
   try {
     const now = new Date();
+    const organizationId = await organizationIdFor(googleOrganization(claims));
     const user = await User.findOneAndUpdate(
       { provider: "google", providerId: claims.sub },
       {
@@ -80,6 +82,7 @@ router.post("/google", async (req: Request, res: Response) => {
           emailVerified: claims.email_verified,
           displayName: claims.name ?? claims.email,
           picture: claims.picture ?? null,
+          organizationId,
           lastLoginAt: now,
         },
         $setOnInsert: {
@@ -156,6 +159,7 @@ router.post("/microsoft", async (req: Request, res: Response) => {
 
   try {
     const now = new Date();
+    const organizationId = await organizationIdFor(microsoftOrganization(claims));
     const user = await User.findOneAndUpdate(
       { provider: "microsoft", providerId },
       {
@@ -163,7 +167,9 @@ router.post("/microsoft", async (req: Request, res: Response) => {
           email: claims.email.toLowerCase(),
           emailVerified: Boolean(claims.email_verified),
           displayName,
-          picture: claims.picture ?? null,
+          // Microsoft sends no picture here; the one saved through PUT /api/auth/me/picture stays.
+          ...(claims.picture ? { picture: claims.picture } : {}),
+          organizationId,
           lastLoginAt: now,
         },
         $setOnInsert: {

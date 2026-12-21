@@ -17,7 +17,7 @@ describe("project export, import and sprite (HTTP, throwaway database)", { skip:
     h = await startHarness();
     owner = await h.makeUser("owner");
     other = await h.makeUser("other");
-    source = (await h.call(owner.token, "POST", "/api/projects", { name: "Feather", prefix: "fth", description: "Line icons", color: "#7c3aed", purpose: "font", visibility: "public" })).body;
+    source = (await h.call(owner.token, "POST", "/api/projects", { name: "Feather", prefix: "fth", description: "Line icons", color: "#7c3aed", purpose: "font", visibility: "organization" })).body;
     const ui = (await h.call(owner.token, "POST", `/api/projects/${source.id}/folders`, { name: "UI" })).body;
     const arrows = (await h.call(owner.token, "POST", `/api/projects/${source.id}/folders`, { name: "Arrows", parentId: ui.id })).body;
     await h.call(owner.token, "POST", `/api/projects/${source.id}/folders`, { name: "Empty" });

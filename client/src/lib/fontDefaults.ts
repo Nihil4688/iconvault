@@ -3,13 +3,14 @@ import type { BuildFontInput } from "../api/types";
 
 export type FontDefaults = Required<Pick<BuildFontInput, "formats" | "fontName" | "prefix" | "baseClass" | "startCodepoint" | "fontHeight" | "descent" | "normalize">>;
 
-export function defaultFontOptions(project: { name: string; prefix: string }): FontDefaults {
+export function defaultFontOptions(project: { name: string; prefix: string; startCodepoint?: string }): FontDefaults {
   return {
     formats: ["woff2", "woff", "ttf"],
     fontName: project.name.replace(/[^a-zA-Z0-9_-]/g, "") || "IconFont",
     prefix: project.prefix || "icon",
     baseClass: "",
-    startCodepoint: "E001",
+    // Set in the library's Settings; the Font Builder only shows it.
+    startCodepoint: project.startCodepoint || "E001",
     fontHeight: 1000,
     descent: 0,
     normalize: true,

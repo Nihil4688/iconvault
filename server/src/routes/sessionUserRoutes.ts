@@ -2,8 +2,10 @@
 import { Router, type Request, type Response } from "express";
 import { ForbiddenError } from "../lib/errors.js";
 import { signSession } from "../lib/session.js";
+import { pictureSchema } from "../lib/validation.js";
 import { requireDb } from "../middleware/requireDb.js";
 import { requireUser } from "../middleware/requireUser.js";
+import { withPictures } from "../services/microsoftPhotos.js";
 
 const router = Router();
 
@@ -22,11 +24,23 @@ function publicUser(user: NonNullable<Request["user"]>, req: Request) {
   };
 }
 
-router.get("/", requireUser, (req: Request, res: Response) => {
+router.get("/", requireUser, async (req: Request, res: Response) => {
   if (!req.user) {
     return res.status(401).json({ error: "Authentication required." });
   }
-  return res.json({ user: publicUser(req.user, req) });
+  const { provider, providerId, picture } = req.user;
+  const [own] = await withPictures([{ provider, providerId, picture: picture ?? null }]);
+  return res.json({ user: { ...publicUser(req.user, req), picture: own?.picture ?? null } });
+});
+
+// Saves the signed-in user's own profile picture. The client calls it after a Microsoft sign-in, because Microsoft leaves the picture out of the sign-in token.
+router.put("/picture", requireDb, requireUser, async (req: Request, res: Response) => {
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: "Authentication required." });
+  if (req.authMethod === "token") throw new ForbiddenError("API tokens cannot change the profile picture.");
+  user.picture = pictureSchema.parse(req.body ?? {}).picture;
+  await user.save();
+  return res.json({ user: publicUser(user, req) });
 });
 
 // "Sign out everywhere": every session token issued before now stops working, on every device. The answer holds a fresh token so the device that asked stays signed in. API tokens are not touched (they are revoked one by one). The cut-off is rounded down to the second, the precision of a token's issue time.

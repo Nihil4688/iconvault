@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import ProjectAvatar from "./ProjectAvatar";
 
 describe("ProjectAvatar", () => {
-  it("uses white initials for light and dark project colours", () => {
+  it("uses white initials for light and dark library colours", () => {
     const { rerender } = render(<ProjectAvatar name="Light" color="#f8fafc" />);
     expect(screen.getByText("L")).toHaveClass("text-white");
 

@@ -20,9 +20,12 @@ type DropdownSelectProps = {
   showChevron?: boolean;
   title?: string;
   renderOption?: (option: DropdownOption) => ReactNode;
+  // Portal menus only. False lets the menu be as wide as its options instead of as wide as the button; `align` then says which edge of the button it lines up with.
+  matchTriggerWidth?: boolean;
+  align?: "start" | "end";
 };
 
-export default function DropdownSelect({ id, label, value, options, onChange, children, triggerClassName, rootClassName, menuClassName, portalMenu = false, showSelectedCheck = true, showChevron = true, title, renderOption }: DropdownSelectProps) {
+export default function DropdownSelect({ id, label, value, options, onChange, children, triggerClassName, rootClassName, menuClassName, portalMenu = false, showSelectedCheck = true, showChevron = true, title, renderOption, matchTriggerWidth = true, align = "start" }: DropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<CSSProperties | null>(null);
@@ -53,8 +56,9 @@ export default function DropdownSelect({ id, label, value, options, onChange, ch
       const rect = trigger.getBoundingClientRect();
       const viewportPadding = 8;
       const gap = 4;
-      const width = Math.min(rect.width, window.innerWidth - viewportPadding * 2);
-      const left = Math.min(Math.max(rect.left, viewportPadding), window.innerWidth - width - viewportPadding);
+      const width = Math.min(matchTriggerWidth ? rect.width : menu.offsetWidth, window.innerWidth - viewportPadding * 2);
+      const start = align === "end" ? rect.right - width : rect.left;
+      const left = Math.min(Math.max(start, viewportPadding), window.innerWidth - width - viewportPadding);
       const below = window.innerHeight - rect.bottom - viewportPadding - gap;
       const above = rect.top - viewportPadding - gap;
       const maxMenuHeight = 220;
@@ -66,7 +70,7 @@ export default function DropdownSelect({ id, label, value, options, onChange, ch
         position: "fixed",
         top: placeBelow ? rect.bottom + gap : Math.max(viewportPadding, rect.top - Math.min(menu.scrollHeight, maxHeight) - gap),
         left,
-        width,
+        ...(matchTriggerWidth ? { width } : {}),
         maxHeight,
         visibility: "visible",
       });
@@ -79,7 +83,7 @@ export default function DropdownSelect({ id, label, value, options, onChange, ch
       window.removeEventListener("scroll", updatePosition, true);
       window.removeEventListener("resize", updatePosition);
     };
-  }, [open, portalMenu, portalTarget]);
+  }, [open, portalMenu, portalTarget, matchTriggerWidth, align]);
 
   useEffect(() => {
     if (!open || (portalMenu && !portalTarget)) return;
@@ -130,7 +134,8 @@ export default function DropdownSelect({ id, label, value, options, onChange, ch
       style={portalMenu ? menuPosition ?? { position: "fixed", visibility: "hidden" } : undefined}
       className={cn(
         "absolute right-0 top-full z-50 mt-2 min-w-32 max-w-[calc(100vw-2rem)] whitespace-nowrap rounded-lg border border-border bg-popover px-1 pb-1 text-popover-foreground shadow-xl custom-scrollbar overflow-y-auto",
-        portalMenu && "fixed left-0 right-auto top-0 mt-0 w-full min-w-0 max-w-none max-h-55 whitespace-normal",
+        portalMenu && "fixed left-0 right-auto top-0 mt-0 min-w-0 max-w-none max-h-55 whitespace-normal",
+        portalMenu && (matchTriggerWidth ? "w-full" : "w-max"),
         menuClassName,
       )}
     >

@@ -39,7 +39,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     owner = await h.makeUser("owner");
     other = await h.makeUser("other");
     admin = await h.makeUser("admin", { admin: true });
-    pub = (await h.call(owner.token, "POST", "/api/projects", { name: "Public", visibility: "public" })).body;
+    pub = (await h.call(owner.token, "POST", "/api/projects", { name: "Public", visibility: "organization" })).body;
     priv = (await h.call(owner.token, "POST", "/api/projects", { name: "Private" })).body;
   });
   after(() => h?.stop());
@@ -101,6 +101,29 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     });
   });
 
+  describe("names that already exist", () => {
+    it("lists the upload names the library already has, once each, by the upload's own naming rule", async () => {
+      const p = await newProject("Clashes");
+      const home = await mk(p.id, "Home");
+      await mk(p.id, "Arrow Left");
+      const gone = await mk(p.id, "Gone");
+      assert.equal((await h.call(owner.token, "DELETE", `/api/icons/${gone.id}`)).status, 200);
+      const r = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/existing`, { names: ["home.svg", "icons/HOME.svg", "arrow left.svg", "new.svg", "gone.svg"] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.total, 2);
+      assert.deepEqual(r.body.matches.map((m: any) => [m.name, m.icon.name]), [["home", "Home"], ["arrow left", "Arrow Left"]]);
+      assert.equal(r.body.matches[0].icon.id, home.id);
+      assert.match(r.body.matches[0].icon.svg, /<svg/);
+    });
+
+    it("is only for people who may upload, and checks its input", async () => {
+      assert.equal((await h.call(null, "POST", `/api/projects/${pub.id}/icons/existing`, { names: ["a.svg"] })).status, 401);
+      assert.equal((await h.call(other.token, "POST", `/api/projects/${pub.id}/icons/existing`, { names: ["a.svg"] })).status, 403);
+      assert.equal((await h.call(other.token, "POST", `/api/projects/${priv.id}/icons/existing`, { names: ["a.svg"] })).status, 404);
+      assert.equal((await h.call(owner.token, "POST", `/api/projects/${pub.id}/icons/existing`, { names: [] })).status, 400);
+    });
+  });
+
   describe("paste", () => {
     it("creates an icon, optimized, with size and flags read from the final markup", async () => {
       const p = await newProject("Paste");
@@ -155,7 +178,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       const renamed = await paste(p.id, "Arrow", SVG('<path d="M2 2h9v9z"/>'));
       assert.equal(renamed.status, 201);
       assert.equal(renamed.body.icon.slug, "arrow-1");
-      assert.equal(renamed.body.icon.name, "Arrow (1)");
+      assert.equal(renamed.body.icon.name, "Arrow-1");
       const renamed2 = await paste(p.id, "Arrow", SVG('<path d="M3 3h9v9z"/>'));
       assert.equal(renamed2.body.icon.slug, "arrow-2");
 
@@ -208,7 +231,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       );
 
       assert.equal(r.status, 201, JSON.stringify(r.body));
-      assert.deepEqual(r.body.created.map((icon: any) => icon.name), ["Same", "Same (1)"]);
+      assert.deepEqual(r.body.created.map((icon: any) => icon.name), ["Same", "Same-1"]);
       assert.deepEqual(r.body.created.map((icon: any) => icon.slug), ["same", "same-1"]);
     });
 
@@ -334,6 +357,21 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal(sub.parentId, base.id);
     });
 
+    it("rejects ZIP paths that would exceed three folder levels without creating partial folders", async () => {
+      const p = await newProject("Deep zip");
+      const category = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Category" })).body;
+      const subcategory = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Subcategory", parentId: category.id })).body;
+      const zip = new File([zipSync({ "Nested/Too deep/icon.svg": strToU8(SVG()) })], "deep.zip", { type: "application/zip" });
+
+      const result = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([zip], { folderId: subcategory.id }));
+
+      assert.equal(result.status, 200);
+      assert.equal(result.body.created.length, 0);
+      assert.match(result.body.errors[0].message, /3 levels/);
+      assert.equal(result.body.foldersCreated, 0);
+      assert.equal((await h.call(owner.token, "GET", `/api/projects/${p.id}/folders`)).body.folders.length, 2);
+    });
+
     it("reports a broken ZIP without failing the other files", async () => {
       const p = await newProject("Bad zip");
       const r = await h.call(owner.token, "POST", `/api/projects/${p.id}/icons/upload`, form([file("broken.zip", "not a zip", "application/zip"), file("ok.svg", SVG())]));
@@ -353,7 +391,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
   describe("editing", () => {
     let p: any;
     before(async () => {
-      p = await newProject("Editing", { visibility: "public" });
+      p = await newProject("Editing", { visibility: "organization" });
     });
     const patch = (id: string, body: unknown, token = owner.token) => h.call(token, "PATCH", `/api/icons/${id}`, body);
 
@@ -485,7 +523,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     });
 
     it("lets others read versions of a public icon but not restore", async () => {
-      const p = await newProject("Versions 3", { visibility: "public" });
+      const p = await newProject("Versions 3", { visibility: "organization" });
       const a = await mk(p.id, "A", SVG('<path d="M1 1h4v4z"/>'));
       await h.call(owner.token, "PATCH", `/api/icons/${a.id}`, { rawSvg: SVG('<path d="M5 5h4v4z"/>') });
       const v = (await h.call(other.token, "GET", `/api/icons/${a.id}/versions`)).body.versions[0];
@@ -518,7 +556,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       const restored = await h.call(owner.token, "POST", `/api/icons/${old.id}/restore`);
       assert.equal(restored.status, 200);
       assert.equal(restored.body.icon.slug, "home-1");
-      assert.equal(restored.body.icon.name, "Home (1)");
+      assert.equal(restored.body.icon.name, "Home-1");
       assert.equal(restored.body.icon.deletedAt, null);
       assert.match(restored.body.adjusted[0], /id changed/);
     });
@@ -660,7 +698,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     });
 
     it("needs edit rights", async () => {
-      const shared = await newProject("Batch shared", { visibility: "public" });
+      const shared = await newProject("Batch shared", { visibility: "organization" });
       const icon = await mk(shared.id, "S1");
       for (const [action, body] of [["move", { iconIds: [icon.id], folderId: null }], ["tag", { iconIds: [icon.id], tags: ["x"] }], ["delete", { iconIds: [icon.id] }], ["restore", { iconIds: [icon.id] }], ["optimize", { iconIds: [icon.id] }]] as const) {
         assert.equal((await batch(shared.id, action, body, other.token)).status, 403, action);
@@ -671,7 +709,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
 
   describe("copy between projects", () => {
     it("lets another user copy icons out of a public project into their own", async () => {
-      const src = await newProject("Source", { visibility: "public" });
+      const src = await newProject("Source", { visibility: "organization" });
       const f = (await h.call(owner.token, "POST", `/api/projects/${src.id}/folders`, { name: "Src folder" })).body;
       const i1 = await mk(src.id, "Star", SVG('<path d="M1 1h4v4z"/>'), { tags: ["shape"] });
       const i2 = await mk(src.id, "Moon", SVG('<path d="M2 2h4v4z"/>'));
@@ -697,7 +735,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
       assert.equal((await h.call(other.token, "POST", `/api/projects/${mine.id}/icons/copy`, { sourceProjectId: priv.id, iconIds: [secret.id] })).status, 404);
       assert.equal((await h.call(other.token, "POST", `/api/projects/${pub.id}/icons/copy`, { sourceProjectId: pub.id, iconIds: [secret.id] })).status, 403);
 
-      const open = await newProject("Open source", { visibility: "public" });
+      const open = await newProject("Open source", { visibility: "organization" });
       const wrong = await h.call(other.token, "POST", `/api/projects/${mine.id}/icons/copy`, { sourceProjectId: open.id, iconIds: [secret.id] });
       assert.equal(wrong.status, 200);
       assert.equal(wrong.body.created.length, 0, "an icon of another project is not copied through this source");
@@ -706,7 +744,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
     });
 
     it("does not copy trashed icons", async () => {
-      const src = await newProject("Trash source", { visibility: "public" });
+      const src = await newProject("Trash source", { visibility: "organization" });
       const t = await mk(src.id, "Trashed");
       await h.call(owner.token, "DELETE", `/api/icons/${t.id}`);
       const mine = (await h.call(other.token, "POST", "/api/projects", { name: "Mine 3" })).body;
@@ -718,7 +756,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
   describe("listing", () => {
     let p: any, f: any, sub: any;
     before(async () => {
-      p = await newProject("Listing", { visibility: "public" });
+      p = await newProject("Listing", { visibility: "organization" });
       f = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Top" })).body;
       sub = (await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Sub", parentId: f.id })).body;
       await mk(p.id, "Banana", SVG('<path d="M1 1h4v4z"/>'), { tags: ["fruit"] });
@@ -786,9 +824,9 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
 
   describe("global search", () => {
     before(async () => {
-      const pubS = await newProject("Search public", { visibility: "public" });
+      const pubS = await newProject("Search public", { visibility: "organization" });
       const privS = await newProject("Search private");
-      const arch = await newProject("Search archived", { visibility: "public" });
+      const arch = await newProject("Search archived", { visibility: "organization" });
       await mk(pubS.id, "Zebra public");
       await mk(pubS.id, "Zebra trashed").then((i) => h.call(owner.token, "DELETE", `/api/icons/${i.id}`));
       await mk(privS.id, "Zebra private");
@@ -843,7 +881,7 @@ describe("icons (HTTP, throwaway database)", { skip: hasDatabase ? false : "MONG
   describe("downloads", () => {
     let p: any, one: any, two: any;
     before(async () => {
-      p = await newProject("Downloads", { visibility: "public" });
+      p = await newProject("Downloads", { visibility: "organization" });
       one = await mk(p.id, "Down one", SVG('<path d="M1 1h4v4z"/>'));
       two = await mk(p.id, "Down two", SVG('<path d="M2 2h4v4z"/>'));
     });

@@ -14,7 +14,7 @@ export default function ThemeToggle({ className }: { className?: string }) {
   const { preference, setPreference } = useTheme();
 
   return (
-    <div role="group" aria-label="Color Theme" className={cn("inline-flex h-9 items-center rounded-lg border border-border bg-muted p-0.5", className)}>
+    <div role="group" aria-label="Color Theme" className={cn("inline-flex h-8 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5", className)}>
       {THEME_PREFERENCES.map((value) => {
         const { label, Icon } = OPTIONS[value];
         const selected = preference === value;
@@ -26,12 +26,12 @@ export default function ThemeToggle({ className }: { className?: string }) {
             title={`${label} Theme`}
             onClick={() => setPreference(value)}
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors",
+              "inline-flex h-6.5 w-6.5 items-center justify-center rounded-md text-muted-foreground transition-colors",
               "hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
-              selected && "bg-background text-foreground shadow-sm ring-1 ring-border",
+              selected && "bg-background text-foreground shadow-sm",
             )}
           >
-            <Icon aria-hidden="true" className="h-4 w-4" />
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" />
             <span className="sr-only">{label}</span>
           </button>
         );

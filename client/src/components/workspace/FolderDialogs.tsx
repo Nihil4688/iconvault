@@ -12,20 +12,21 @@ type FolderNameDialogProps = {
   open: boolean;
   title: string;
   submitLabel: string;
+  nameLabel?: string;
   initialName?: string;
   onClose: () => void;
   onSubmit: (name: string) => Promise<void>;
 };
 
-export function FolderNameDialog({ open, title, submitLabel, initialName = "", onClose, onSubmit }: FolderNameDialogProps) {
+export function FolderNameDialog({ open, title, submitLabel, nameLabel = "Folder Name", initialName = "", onClose, onSubmit }: FolderNameDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} title={title} size="sm">
-      <NameForm submitLabel={submitLabel} initialName={initialName} onClose={onClose} onSubmit={onSubmit} />
+      <NameForm submitLabel={submitLabel} nameLabel={nameLabel} initialName={initialName} onClose={onClose} onSubmit={onSubmit} />
     </Dialog>
   );
 }
 
-function NameForm({ submitLabel, initialName, onClose, onSubmit }: Pick<FolderNameDialogProps, "submitLabel" | "onClose" | "onSubmit"> & { initialName: string }) {
+function NameForm({ submitLabel, nameLabel = "Folder Name", initialName, onClose, onSubmit }: Pick<FolderNameDialogProps, "submitLabel" | "nameLabel" | "onClose" | "onSubmit"> & { initialName: string }) {
   const [name, setName] = useState(initialName);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ function NameForm({ submitLabel, initialName, onClose, onSubmit }: Pick<FolderNa
 
   return (
     <form onSubmit={submit} noValidate className="space-y-3">
-      <TextField label="Folder Name" value={name} autoFocus maxLength={100} required autoComplete="off" error={error ?? undefined} onChange={(event) => setName(event.target.value)} />
+      <TextField label={nameLabel} value={name} autoFocus maxLength={100} required autoComplete="off" error={error ?? undefined} onChange={(event) => setName(event.target.value)} />
       <DialogFooter>
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel
@@ -106,7 +107,7 @@ function MoveForm({ folder, folders, onClose, onSubmit }: { folder: FolderWithCo
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <FolderDropdownSelect label="Move Into" rootLabel="Project Root" value={parent} folders={destinations} onChange={setParent} error={error ?? undefined} />
+      <FolderDropdownSelect label="Move Into" rootLabel="Library Root" value={parent} folders={destinations} onChange={setParent} error={error ?? undefined} />
       <DialogFooter>
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel

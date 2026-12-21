@@ -100,7 +100,7 @@ describe("IconList", () => {
     expect(row).not.toHaveTextContent("Stroke");
     expect(row).toHaveTextContent("Text");
     const plain = screen.getByRole("button", { name: "Plain" }).closest("tr") as HTMLElement;
-    expect(within(plain).getByText("Project root")).toBeInTheDocument();
+    expect(within(plain).getByText("Library root")).toBeInTheDocument();
     expect(within(plain).getByText("New")).toBeInTheDocument();
     expect(plain).not.toHaveTextContent("Gradient");
   });
@@ -319,7 +319,7 @@ describe("IconToolbar uploads", () => {
     document.body.appendChild(host);
     setup({ actionsHost: host });
     expect(within(host).getByRole("button", { name: "Upload icons" })).toBeInTheDocument();
-    expect(within(host).queryByRole("button", { name: "From Another Project" })).not.toBeInTheDocument();
+    expect(within(host).queryByRole("button", { name: "From Another Library" })).not.toBeInTheDocument();
     host.remove();
   });
 
@@ -335,7 +335,7 @@ describe("IconToolbar uploads", () => {
   it("hides add and copy for read-only users", () => {
     setup({ canAdd: false });
     expect(screen.queryByRole("button", { name: "Upload icons" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "From Another Project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "From Another Library" })).not.toBeInTheDocument();
   });
   it("has no select all in the toolbar (it sits above the icon list)", () => {
     setup();
@@ -396,7 +396,7 @@ describe("BulkBar", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Build sprite", "Download", "Clear selection"]);
   });
 
-  it("puts Generate before Download, as the primary action, and names it after the project type", () => {
+  it("puts Generate before Download, as the primary action, and names it after the library type", () => {
     setup();
     const names = screen.getAllByRole("button").map((b) => b.textContent);
     expect(names.indexOf("Build sprite")).toBe(names.indexOf("Download") - 1);
@@ -425,20 +425,20 @@ describe("BulkBar", () => {
 describe("bulk dialogs", () => {
   const folders = [makeFolder({ id: "ui", name: "UI" }), makeFolder({ id: "ar", name: "Arrows", parentId: "ui" })];
 
-  it("moves into a folder or the project root, and shows a failure", async () => {
-    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("That folder does not exist in this project.")).mockResolvedValue(undefined);
+  it("moves into a folder or the library root, and shows a failure", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("That folder does not exist in this library.")).mockResolvedValue(undefined);
     render(<MoveIconsDialog open count={2} folders={folders} onClose={vi.fn()} onSubmit={onSubmit} />);
     const dialog = screen.getByRole("dialog", { name: "Move 2 icons" });
     const folderPicker = within(dialog).getByLabelText("Move Into");
     await userEvent.click(folderPicker);
     const menu = screen.getByRole("menu", { name: "Folder" });
-    expect(within(menu).getAllByRole("menuitemradio").map((item) => item.textContent?.trim())).toEqual(["Uncategorized (Project Root)", "UI", "Arrows"]);
+    expect(within(menu).getAllByRole("menuitemradio").map((item) => item.textContent?.trim())).toEqual(["Uncategorized (Library Root)", "UI", "Arrows"]);
     await userEvent.click(within(menu).getByRole("menuitemradio", { name: "Arrows" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(onSubmit).toHaveBeenCalledWith("ar");
-    expect(await within(dialog).findByText("That folder does not exist in this project.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("That folder does not exist in this library.")).toBeInTheDocument();
     await userEvent.click(folderPicker);
-    await userEvent.click(within(screen.getByRole("menu", { name: "Folder" })).getByRole("menuitemradio", { name: "Uncategorized (Project Root)" }));
+    await userEvent.click(within(screen.getByRole("menu", { name: "Folder" })).getByRole("menuitemradio", { name: "Uncategorized (Library Root)" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
     expect(onSubmit).toHaveBeenLastCalledWith(null);
   });

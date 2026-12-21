@@ -3,7 +3,8 @@ import mongoose, { type HydratedDocument, type Types } from "mongoose";
 import { escapeRegExp, type SignedInActor } from "../lib/http.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { isFontCodepoint } from "../lib/codepoint.js";
-import { describeAccess, type AccessFlags } from "../lib/permissions.js";
+import { canView, describeAccess, type AccessFlags } from "../lib/permissions.js";
+import { visibleProjectsFilter } from "../lib/projectVisibility.js";
 import type { CreateProjectInput, ListProjectsQuery, UpdateProjectInput } from "../lib/validation.js";
 import ActivityLog from "../models/ActivityLog.js";
 import Folder from "../models/Folder.js";
@@ -13,13 +14,17 @@ import ProjectGroup from "../models/ProjectGroup.js";
 import User from "../models/User.js";
 import { assertProjectRoom } from "../lib/quotas.js";
 import { deleteIconsAndVersions } from "./cascade.js";
+import { assertFolderHierarchyWithinLimit } from "./folderService.js";
 import { deleteFontBuilds } from "./fontHistory.js";
 import { deleteSpriteBuilds } from "./spriteHistory.js";
 
 type Id = Types.ObjectId;
+
+// Community is the libraries shared with Sync Community.
+const isCommunity = (visibility: string) => visibility === "organization";
 type ProjectLike = Pick<
   HydratedDocument<ProjectDoc>,
-  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "createdVia" | "isArchived" | "uncategorizedName" | "createdAt" | "updatedAt"
+  "_id" | "ownerId" | "groupId" | "name" | "description" | "prefix" | "color" | "purpose" | "visibility" | "organizationId" | "organizationRole" | "shares" | "createdVia" | "isArchived" | "uncategorizedName" | "startCodepoint" | "createdAt" | "updatedAt"
 >;
 
 export type SampleIcon = { id: string; name: string; svg: string };
@@ -32,7 +37,13 @@ export type ProjectSummary = {
   prefix: string;
   color: string;
   purpose: "sprite" | "font";
-  visibility: "public" | "private";
+  // Where the library's Unicode values begin, e.g. "E001".
+  startCodepoint: string;
+  visibility: "organization" | "private";
+  // True when the signed-in user was added to the project by name.
+  sharedWithMe: boolean;
+  // How many people were added by name; null for readers who may not see who has access.
+  sharedCount: number | null;
   createdVia: "manual" | "mcp";
   isArchived: boolean;
   uncategorizedName: string;
@@ -68,20 +79,30 @@ function serialize(
   iconCount: number,
   sampleIcons: SampleIcon[],
 ): ProjectSummary {
-  const canSeeGroup =
-    actor.isAdmin ||
-    String(project.ownerId) === actor.id ||
-    ((project.visibility ?? "private") === "public" && (project.isArchived ?? false) === false);
+  // Documents written before sharing existed lack the newer fields, so every one gets its default here.
+  const accessInfo = {
+    ownerId: project.ownerId,
+    // Anything but Sync Community counts as private, so a value left from older versions (such as "public") never reaches the screen.
+    visibility: project.visibility === "organization" ? ("organization" as const) : ("private" as const),
+    isArchived: project.isArchived ?? false,
+    organizationId: project.organizationId ?? null,
+    organizationRole: project.organizationRole ?? "viewer",
+    shares: project.shares ?? [],
+  };
 
+  const access = describeAccess(actor, accessInfo);
   return {
     id: String(project._id),
-    groupId: canSeeGroup && project.groupId ? String(project.groupId) : null,
+    groupId: canView(actor, accessInfo) && project.groupId ? String(project.groupId) : null,
     name: project.name,
     description: project.description ?? "",
     prefix: project.prefix ?? "icon",
     color: project.color ?? "#3b82f6",
     purpose: project.purpose ?? "sprite",
-    visibility: project.visibility ?? "private",
+    startCodepoint: project.startCodepoint ?? "E001",
+    visibility: accessInfo.visibility,
+    sharedWithMe: accessInfo.shares.some((share) => String(share.userId) === actor.id),
+    sharedCount: access.canShare ? accessInfo.shares.length : null,
     createdVia: project.createdVia ?? "manual",
     isArchived: project.isArchived ?? false,
     uncategorizedName: project.uncategorizedName ?? "",
@@ -90,11 +111,7 @@ function serialize(
     owner: owner ?? { id: String(project.ownerId), displayName: "Unknown user" },
     iconCount,
     sampleIcons,
-    access: describeAccess(actor, {
-      ownerId: project.ownerId,
-      visibility: project.visibility ?? "private",
-      isArchived: project.isArchived ?? false,
-    }),
+    access,
   };
 }
 
@@ -124,10 +141,11 @@ export async function listProjects(actor: SignedInActor, query: ListProjectsQuer
   const filter: Record<string, unknown> = {};
   const and: Record<string, unknown>[] = [];
 
-  // Non-admins see their own projects and active public ones; admins see everything.
-  if (!actor.isAdmin) and.push({ $or: [{ ownerId: mine }, { visibility: "public", isArchived: { $ne: true } }] });
+  and.push(visibleProjectsFilter(actor));
   if (query.scope === "mine") and.push({ ownerId: mine });
-  if (query.scope === "public") and.push({ visibility: "public" });
+  // Community: Sync Community libraries (the organization's), plus any made public before Sync Community replaced it.
+  if (query.scope === "public") and.push({ visibility: "organization" });
+  if (query.scope === "shared") and.push({ "shares.userId": mine });
   if (query.status !== "all") and.push({ isArchived: query.status === "archived" });
   if (query.purpose !== "all") and.push({ purpose: query.purpose });
   if (query.owner) and.push({ ownerId: new mongoose.Types.ObjectId(query.owner) });
@@ -186,21 +204,16 @@ export async function listProjects(actor: SignedInActor, query: ListProjectsQuer
 
 export async function listProjectGroups(actor: SignedInActor) {
   const ownerId = new mongoose.Types.ObjectId(actor.id);
-  const publicGroupIds = actor.isAdmin
-    ? []
-    : await Project.distinct("groupId", { visibility: "public", isArchived: { $ne: true }, groupId: { $ne: null } });
+  // Groups of other people show up when they hold a project this user can see.
+  const visible = visibleProjectsFilter(actor);
+  const visibleGroupIds = actor.isAdmin ? [] : await Project.distinct("groupId", { ...visible, groupId: { $ne: null } });
   const groupFilter = actor.isAdmin
     ? {}
-    : { $or: [{ ownerId }, { _id: { $in: publicGroupIds } }] };
-  const groups = await ProjectGroup.find(groupFilter).sort({ updatedAt: -1, createdAt: -1, _id: -1 }).lean();
+    : { $or: [{ ownerId }, { _id: { $in: visibleGroupIds } }] };
+  // Arranged groups in their order; ones never arranged (position null) sort first, newest first.
+  const groups = await ProjectGroup.find(groupFilter).sort({ position: 1, updatedAt: -1, createdAt: -1, _id: -1 }).lean();
   const groupIds = groups.map((group) => group._id);
-  const projectFilter: Record<string, unknown> = { groupId: { $in: groupIds } };
-  if (!actor.isAdmin) {
-    projectFilter.$or = [
-      { ownerId },
-      { visibility: "public", isArchived: { $ne: true } },
-    ];
-  }
+  const projectFilter: Record<string, unknown> = { ...visible, groupId: { $in: groupIds } };
   const counts = groupIds.length
     ? await Project.aggregate<{ _id: Id; count: number }>([
         { $match: projectFilter },
@@ -214,6 +227,48 @@ export async function listProjectGroups(actor: SignedInActor) {
     projectCount: countById.get(String(group._id)) ?? 0,
     canManage: String(group.ownerId) === actor.id,
   }));
+}
+
+// A Community group holds at least one Community library (Sync Community, or public from before) that is not archived. Anyone may put their own Community library in one, even a group someone else made.
+const COMMUNITY_LIBRARY = { visibility: "organization" as const, isArchived: { $ne: true } };
+
+async function isCommunityGroup(groupId: Id | string): Promise<boolean> {
+  return Boolean(await Project.exists({ ...COMMUNITY_LIBRARY, groupId: new mongoose.Types.ObjectId(String(groupId)) }));
+}
+
+// The groups shown in this person's Community, by name, with who made them and how many Community libraries each holds.
+export async function listCommunityGroups(actor: SignedInActor) {
+  const counts = await Project.aggregate<{ _id: Id; count: number }>([
+    { $match: { $and: [COMMUNITY_LIBRARY, visibleProjectsFilter(actor), { groupId: { $ne: null } }] } },
+    { $group: { _id: "$groupId", count: { $sum: 1 } } },
+  ]);
+  if (counts.length === 0) return [];
+  const countById = new Map(counts.map((row) => [String(row._id), row.count]));
+  const groups = await ProjectGroup.find({ _id: { $in: counts.map((row) => row._id) } }).select({ name: 1, ownerId: 1 }).lean();
+  const owners = await User.find({ _id: { $in: groups.map((group) => group.ownerId) } }).select({ displayName: 1 }).lean();
+  const ownerName = new Map(owners.map((owner) => [String(owner._id), owner.displayName]));
+  return groups
+    .map((group) => ({
+      id: String(group._id),
+      name: group.name,
+      ownerName: ownerName.get(String(group.ownerId)) ?? "Someone",
+      projectCount: countById.get(String(group._id)) ?? 0,
+      mine: String(group.ownerId) === actor.id,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.ownerName.localeCompare(b.ownerName));
+}
+
+// Saves the order of the user's own groups, first to last. Every id must be one of their groups, each once.
+export async function reorderProjectGroups(actor: SignedInActor, groupIds: string[]) {
+  const ownerId = new mongoose.Types.ObjectId(actor.id);
+  if (new Set(groupIds).size !== groupIds.length) throw new BadRequestError("Each group can be listed once.");
+  const ids = groupIds.map((id) => new mongoose.Types.ObjectId(id));
+  const owned = await ProjectGroup.countDocuments({ _id: { $in: ids }, ownerId });
+  if (owned !== ids.length) throw new BadRequestError("You can only arrange your own groups.");
+  if (ids.length > 0) {
+    await ProjectGroup.bulkWrite(ids.map((_id, position) => ({ updateOne: { filter: { _id, ownerId }, update: { $set: { position } }, timestamps: false } })));
+  }
+  return listProjectGroups(actor);
 }
 
 export async function createProjectGroup(actor: SignedInActor, name: string) {
@@ -246,7 +301,8 @@ export async function deleteProjectGroup(actor: SignedInActor, groupId: Id) {
   const group = await ProjectGroup.findOne({ _id: groupId, ownerId }).select({ _id: 1 }).lean();
   if (!group) throw new NotFoundError("Project group not found.");
 
-  await Project.updateMany({ ownerId, groupId: group._id }, { $set: { groupId: null } });
+  // Every library in it goes to General, including other people's public libraries that joined it in Community.
+  await Project.updateMany({ groupId: group._id }, { $set: { groupId: null } });
   await ProjectGroup.deleteOne({ _id: group._id, ownerId });
   return { deleted: true };
 }
@@ -286,24 +342,56 @@ export async function createProject(actor: SignedInActor, input: CreateProjectIn
   if (duplicate) {
     throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
   }
-  const { groupId, ...projectInput } = input;
-  const project = await Project.create({
+  const { groupId, isArchived = false, visibility = "private", ...projectInput } = input;
+  if (isArchived && !isCommunity(visibility)) throw new BadRequestError(ONLY_COMMUNITY_DRAFTS);
+  const project = new Project({
     ...projectInput,
+    isArchived,
     ...(groupId !== undefined ? { groupId: groupId ? new mongoose.Types.ObjectId(groupId) : null } : {}),
     createdVia,
     ownerId: new mongoose.Types.ObjectId(actor.id),
   });
+  // Sync Community needs the owner's organization.
+  await setGeneralAccess(project, visibility);
+  await project.save();
   return getProjectDetail(project, actor);
 }
 
+// Sets who can open the project besides the people it is shared with. "organization" always means the owner's organization, whoever makes the change. Does not save.
+export async function setGeneralAccess(project: HydratedDocument<ProjectDoc>, visibility: ProjectSummary["visibility"]): Promise<void> {
+  if (visibility === "organization") {
+    const owner = await User.findById(project.ownerId).select({ organizationId: 1 }).lean();
+    if (!owner?.organizationId) throw new BadRequestError("The project's owner does not belong to an organization, so it cannot be shared with one.");
+    project.organizationId = owner.organizationId;
+  } else {
+    project.organizationId = null;
+  }
+  project.visibility = visibility;
+}
+
+// Draft only means something in Community: it hides the library from everyone else while its owner changes it. A private library is only seen by its owner anyway, so it is never a draft.
+const ONLY_COMMUNITY_DRAFTS = "Only a Sync Community library can be a draft.";
+
 export async function updateProject(project: HydratedDocument<ProjectDoc>, input: UpdateProjectInput, actor: SignedInActor) {
+  const nextVisibility = input.visibility ?? project.visibility;
+  if (input.isArchived === true && !isCommunity(nextVisibility)) throw new BadRequestError(ONLY_COMMUNITY_DRAFTS);
   if (input.groupId !== undefined) {
     if (String(project.ownerId) !== actor.id) {
       throw new ForbiddenError("Only the project owner can change its group.");
     }
     if (input.groupId && !(await ProjectGroup.exists({ _id: input.groupId, ownerId: actor.id }))) {
-      throw new BadRequestError("Group does not exist.");
+      // Someone else's group: only a Community library may join it, and only once the group is in Community.
+      const goingPublic = isCommunity(input.visibility ?? project.visibility) && !(input.isArchived ?? project.isArchived);
+      if (!(await ProjectGroup.exists({ _id: input.groupId })) || !(await isCommunityGroup(input.groupId))) {
+        throw new BadRequestError("Group does not exist.");
+      }
+      if (!goingPublic) throw new BadRequestError("Only a Sync Community library can join a group someone else made.");
     }
+  }
+  // A library that leaves Community leaves a group someone else made: that group's owner could no longer see it.
+  const stopsPublic = (input.visibility !== undefined && !isCommunity(input.visibility)) || input.isArchived === true;
+  if (stopsPublic && input.groupId === undefined && project.groupId && !(await ProjectGroup.exists({ _id: project.groupId, ownerId: project.ownerId }))) {
+    project.groupId = null;
   }
   if (input.name !== undefined) {
     const name = input.name.trim();
@@ -312,9 +400,12 @@ export async function updateProject(project: HydratedDocument<ProjectDoc>, input
       throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
     }
   }
+  if (input.visibility !== undefined && input.visibility !== project.visibility) await setGeneralAccess(project, input.visibility);
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined) project.set(key, value);
+    if (value !== undefined && key !== "visibility") project.set(key, value);
   }
+  // Going private ends a draft: there is nothing left to hide it from.
+  if (!isCommunity(nextVisibility)) project.isArchived = false;
   await project.save();
   return getProjectDetail(project, actor);
 }
@@ -331,6 +422,7 @@ export async function deleteProject(project: HydratedDocument<ProjectDoc>) {
 
 // Copies a project the actor can view into a new private project they own: folders (parents first) and active icons. Versions, the trash and build history are not copied.
 export async function duplicateProject(source: HydratedDocument<ProjectDoc>, actor: SignedInActor, createdVia: "manual" | "mcp" = "manual") {
+  await assertFolderHierarchyWithinLimit(source._id);
   await assertProjectRoom(actor.id);
   const copy = await Project.create({
     ownerId: new mongoose.Types.ObjectId(actor.id),
@@ -341,6 +433,7 @@ export async function duplicateProject(source: HydratedDocument<ProjectDoc>, act
     purpose: source.purpose ?? "sprite",
     visibility: "private",
     createdVia,
+    startCodepoint: source.startCodepoint ?? "E001",
     ...(source.uploadCodepointHighWatermark != null ? { uploadCodepointHighWatermark: source.uploadCodepointHighWatermark } : {}),
   });
 

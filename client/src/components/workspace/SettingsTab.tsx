@@ -1,5 +1,5 @@
 // The Project Settings section, laid out like Icon Vault's: a card with the project's settings (type shown but fixed, name, description, prefix, accent colour, who can see it) and its primary action, Save settings, at the top; a card to export the whole project; a card of usage snippets to copy; and a danger zone (archive, transfer for admins, delete). Only the owner (or an admin) can change settings; everyone else sees them read-only.
-import { Archive, ArchiveRestore, BookOpen, Copy, Download, FileArchive, Globe, Lock, Save, Trash2, Type, UserCog, Shapes } from "lucide-react";
+import { Archive, ArchiveRestore, BookOpen, Copy, Download, FileArchive, Lock, Save, Trash2, Type, UserCog, Users, Shapes } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useNavigate } from "react-router-dom";
 import { deleteProject, exportProject, listProjectGroups, updateProject } from "../../api/projects";
@@ -9,11 +9,13 @@ import { useToast } from "../../context/ToastContext";
 import { useWorkspace } from "../../context/workspaceContext";
 import { copyText } from "../../lib/clipboard";
 import { formatDate, pluralize } from "../../lib/format";
+import { isCommunity } from "../../lib/libraries";
 import { PROJECT_COLORS, validateProjectForm, type ProjectFormErrors } from "../../lib/projectForm";
 import { triggerBrowserDownload } from "../../utils/zipBundle";
 import TransferProjectDialog from "../admin/TransferProjectDialog";
 import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import StartCodepointSettings from "./StartCodepointSettings";
 import Dialog from "../ui/Dialog";
 import { SelectField, TextAreaField, TextField } from "../ui/Fields";
 import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
@@ -21,7 +23,7 @@ import { ColorSwatches, RadioCardGroup } from "../ui/RadioCardGroup";
 const card = "rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6";
 
 export default function SettingsTab() {
-  const { project, refreshProject } = useWorkspace();
+  const { project, refreshProject, refreshIcons } = useWorkspace();
   const { showToast } = useToast();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
@@ -52,6 +54,13 @@ export default function SettingsTab() {
     visibility: project.visibility,
     groupId: project.groupId ?? "",
   });
+  // The Share box can change the visibility while this form is open; follow it, so saving here never puts an old value back.
+  const [seenVisibility, setSeenVisibility] = useState(project.visibility);
+  if (project.visibility !== seenVisibility) {
+    setSeenVisibility(project.visibility);
+    setVisibility(project.visibility);
+    setSavedValues((previous) => ({ ...previous, visibility: project.visibility }));
+  }
   const bypassNavigation = useRef(false);
   const ownsProject = project.owner.id === currentUser?.id;
 
@@ -126,9 +135,9 @@ export default function SettingsTab() {
     try {
       await updateProject(project.id, { isArchived: !project.isArchived });
       refreshProject();
-      showToast(project.isArchived ? `Marked “${project.name}” as active.` : `Marked “${project.name}” as draft.`, "success");
+      showToast(project.isArchived ? `Published “${project.name}”.` : `Moved “${project.name}” to draft.`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not change the project.", "error");
+      showToast(err instanceof Error ? err.message : "Could not change the library.", "error");
     } finally {
       setBusy(false);
     }
@@ -140,7 +149,7 @@ export default function SettingsTab() {
       const { blob, filename } = await exportProject(project.id);
       triggerBrowserDownload(blob, filename);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not export the project.", "error");
+      showToast(err instanceof Error ? err.message : "Could not export the library.", "error");
     } finally {
       setExporting(false);
     }
@@ -170,7 +179,7 @@ export default function SettingsTab() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <h2 id="settings-details" className="text-lg font-bold">
-                Project Settings
+                Library Settings
               </h2>
               <span className="rounded-lg border border-border bg-muted px-2.5 py-1 text-xs text-muted-foreground">
                 <span className="font-semibold text-foreground">Owner:</span> {project.owner.displayName}
@@ -183,7 +192,7 @@ export default function SettingsTab() {
               </Button>
             )}
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">Name, CSS identifiers, accent colour and who can see the project. Created {formatDate(project.createdAt)}.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Name, CSS identifiers, accent colour and who can see the library. Created {formatDate(project.createdAt)}.</p>
           {saveError && (
             <p role="alert" className="mt-3 text-sm font-medium text-destructive">
               {saveError}
@@ -194,7 +203,7 @@ export default function SettingsTab() {
           <div className="mt-5 space-y-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-medium">Project type</p>
+                <p className="text-sm font-medium">Library type</p>
                 <span className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
                   <Lock aria-hidden="true" className="h-3 w-3" /> Permanent (cannot be changed)
                 </span>
@@ -204,13 +213,13 @@ export default function SettingsTab() {
                   {isFont ? <Type aria-hidden="true" className="h-4 w-4" /> : <Shapes aria-hidden="true" className="h-4 w-4" />}
                 </span>
                 <div>
-                  <p className="text-sm font-semibold">{isFont ? "Icon font project" : "SVG sprite project"}</p>
+                  <p className="text-sm font-semibold">{isFont ? "Icon font library" : "SVG sprite library"}</p>
                   <p className="text-xs text-muted-foreground">{isFont ? "Outputs web fonts (WOFF2, WOFF, TTF, EOT, SVG) with a stable character for every icon and CSS classes." : "Outputs one optimized SVG sprite sheet of <symbol> elements for <use> tags."}</p>
                 </div>
               </div>
             </div>
 
-            <TextField label="Project Name" value={name} maxLength={100} autoComplete="off" disabled={!canManage} error={errors.name} onChange={(event) => setName(event.target.value)} />
+            <TextField label="Library Name" value={name} maxLength={100} autoComplete="off" disabled={!canManage} error={errors.name} onChange={(event) => setName(event.target.value)} />
             <TextAreaField label="Description" value={description} maxLength={500} disabled={!canManage} onChange={(event) => setDescription(event.target.value)} />
             <div className="grid gap-5 sm:grid-cols-2">
               <TextField label="CSS / Symbol Prefix" value={prefix} maxLength={20} autoComplete="off" spellCheck={false} disabled={!canManage} hint="Used in icon ids and CSS classes, for example feather-arrow-left." error={errors.prefix} onChange={(event) => setPrefix(event.target.value)} />
@@ -220,13 +229,13 @@ export default function SettingsTab() {
             </div>
             {ownsProject && (
               <SelectField
-                label="Project group"
+                label="Library group"
                 value={groupId}
                 onChange={(event) => setGroupId(event.target.value)}
                 disabled={!canManage}
-                hint="Organize this project in a workspace group, or leave it ungrouped."
+                hint="Put this library in one of your groups, or leave it in General."
               >
-                <option value="">Ungrouped</option>
+                <option value="">General</option>
                 {groups.filter((group) => group.canManage).map((group) => (
                   <option key={group.id} value={group.id}>{group.name}</option>
                 ))}
@@ -239,25 +248,36 @@ export default function SettingsTab() {
               onChange={setVisibility}
               disabled={!canManage}
               options={[
-                { value: "private", label: "Private Project", description: "Only you and workspace administrators can see it.", icon: <Lock aria-hidden="true" className="h-4 w-4" /> },
-                { value: "public", label: "Public Project", description: "Anyone signed in can view it and copy icons. Only you (or an admin) can change it.", icon: <Globe aria-hidden="true" className="h-4 w-4" /> },
+                { value: "private", label: "Private Library", description: "Only the owner, administrators and people it is shared with.", icon: <Lock aria-hidden="true" className="h-4 w-4" /> },
+                { value: "organization", label: "Sync Community", description: "Listed in Community for everyone in the organization, view only.", icon: <Users aria-hidden="true" className="h-4 w-4" /> },
               ]}
             />
           </div>
         </form>
       </section>
 
+      {isFont && (
+        <StartCodepointSettings
+          project={project}
+          className={card}
+          onChanged={() => {
+            refreshProject();
+            refreshIcons();
+          }}
+        />
+      )}
+
       <section aria-labelledby="settings-export" className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="settings-export" className="flex items-center gap-2 text-base font-bold">
               <FileArchive aria-hidden="true" className="h-4 w-4 text-primary" />
-              Export Entire Project
+              Export Entire Library
             </h2>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">Download a ZIP with the settings, folders and icons (not the trash or saved versions). Use Import project on the dashboard to create a copy from it.</p>
+            <p className="mt-1 max-w-xl text-sm text-muted-foreground">Download a ZIP with the settings, folders and icons (not the trash or saved versions). Use Import library on the dashboard to create a copy from it.</p>
           </div>
           <Button icon={<Download aria-hidden="true" className="h-4 w-4" />} onClick={handleExport} loading={exporting}>
-            Export Project
+            Export Library
           </Button>
         </div>
       </section>
@@ -268,7 +288,7 @@ export default function SettingsTab() {
             <BookOpen aria-hidden="true" className="h-4 w-4 text-primary" />
             Integration Guide &amp; Snippets
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">Ready-to-use snippets for using this project's {isFont ? "icon font" : "sprite"} in a page. Replace <code className="font-mono">home</code> with the slug of any icon.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Ready-to-use snippets for using this library's {isFont ? "icon font" : "sprite"} in a page. Replace <code className="font-mono">home</code> with the slug of any icon.</p>
         </div>
         {snippets.map((snippet, index) => (
           <div key={snippet.title}>
@@ -288,24 +308,27 @@ export default function SettingsTab() {
           <h2 id="settings-danger" className="text-lg font-semibold text-destructive">
             Danger Zone
           </h2>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="max-w-md text-sm text-muted-foreground">{project.isArchived ? "Mark it as active to show this project in your active list again." : "A draft is hidden from your active list and from others. Nothing is deleted."}</p>
-            <Button onClick={toggleArchive} loading={busy} icon={project.isArchived ? <ArchiveRestore aria-hidden="true" className="h-4 w-4" /> : <Archive aria-hidden="true" className="h-4 w-4" />}>
-              {project.isArchived ? "Mark as Active" : "Mark as Draft"}
-            </Button>
-          </div>
+          {/* Draft is for Community only; a private library is only seen by its owner. */}
+          {isCommunity(project) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-md text-sm text-muted-foreground">{project.isArchived ? "This library is a draft: hidden from Sync Community and the people it is shared with. Publish it when your changes are ready." : "Move it to Draft while you change it: it is hidden from Sync Community and the people it is shared with until you publish it again. Nothing is deleted."}</p>
+              <Button onClick={toggleArchive} loading={busy} icon={project.isArchived ? <ArchiveRestore aria-hidden="true" className="h-4 w-4" /> : <Archive aria-hidden="true" className="h-4 w-4" />}>
+                {project.isArchived ? "Publish" : "Move to Draft"}
+              </Button>
+            </div>
+          )}
           {isAdmin && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-              <p className="max-w-md text-sm text-muted-foreground">As an administrator you can move this project to another user.</p>
+              <p className="max-w-md text-sm text-muted-foreground">As an administrator you can move this library to another user.</p>
               <Button icon={<UserCog aria-hidden="true" className="h-4 w-4" />} onClick={() => setTransferring(true)}>
                 Transfer Ownership
               </Button>
             </div>
           )}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <p className="max-w-md text-sm text-muted-foreground">Deleting removes the project with all its icons, folders and history for good.</p>
+            <p className="max-w-md text-sm text-muted-foreground">Deleting removes the library with all its icons, folders and history for good.</p>
             <Button variant="destructive" icon={<Trash2 aria-hidden="true" className="h-4 w-4" />} onClick={() => setDeleting(true)}>
-              Delete Project
+              Delete Library
             </Button>
           </div>
         </section>
@@ -323,14 +346,14 @@ export default function SettingsTab() {
       <ConfirmDialog
         open={deleting}
         size="md"
-        title= "Delete Project"
+        title= "Delete Library"
         message={
           <>
             <div>
               <p className="pb-3">Are you sure you want to permanently delete <span className="font-semibold">“{project.name}”</span>? This action cannot be undone.</p>
               <div>
                 <div className="list-disc space-y-1">
-                  Deleting this project will permanently remove
+                  Deleting this library will permanently remove
                   <span className="font-semibold"> {
                     pluralize(project.iconCount ?? 0, "icon")
                   }</span> and all folders associated with it.
@@ -340,7 +363,7 @@ export default function SettingsTab() {
             </div>
           </>
         }
-        confirmLabel="Delete Project"
+        confirmLabel="Delete Library"
         destructive
         onClose={() => setDeleting(false)}
         onConfirm={async () => {

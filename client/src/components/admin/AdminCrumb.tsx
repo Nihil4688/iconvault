@@ -7,7 +7,7 @@ export default function AdminCrumb({ page }: { page: string }) {
       <ol className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <li>
           <Link to="/dashboard" className="rounded-sm hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            Dashboard
+            Home
           </Link>
         </li>
         <li aria-hidden="true">/</li>

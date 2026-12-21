@@ -41,7 +41,7 @@ export default function AdminPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-16 pt-[calc(57px+2rem)] outline-none">
+    <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-16 pt-[calc(48px+2rem)] outline-none">
       <AdminCrumb page="Manage users" />
       <h1 className="mt-1 text-2xl font-bold tracking-tight">Manage Users</h1>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Everyone who has signed in. Users are created by signing in with Google or Microsoft, and there are no passwords to manage. Admins are the emails in the server’s ADMIN_EMAILS setting.</p>
@@ -93,7 +93,7 @@ export default function AdminPage() {
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">User</th>
                   <th scope="col" className="px-3 py-2 font-medium">Sign-In</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Projects</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Libraries</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Icons</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Tokens</th>
                   <th scope="col" className="px-3 py-2 font-medium">Last Sign-In</th>
@@ -119,9 +119,9 @@ export default function AdminPage() {
                     <td className="px-3 py-2 text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
                       {user.projectCount > 0 && (
-                        <Link to={`/admin/projects?owner=${user.id}`} aria-label={`Projects of ${user.displayName}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        <Link to={`/admin/projects?owner=${user.id}`} aria-label={`Libraries of ${user.displayName}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                           <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
-                          Projects
+                          Libraries
                         </Link>
                       )}
                       {!user.isSelf && (
@@ -158,7 +158,7 @@ export default function AdminPage() {
         onDeleted={(user, result) => {
           users.reload();
           setStatsVersion((value) => value + 1);
-          const moved = result.transferredProjects > 0 ? ` ${pluralize(result.transferredProjects, "project")} moved.` : result.deletedProjects > 0 ? ` ${pluralize(result.deletedProjects, "project")} deleted.` : "";
+          const moved = result.transferredProjects > 0 ? ` ${pluralize(result.transferredProjects, "library", "libraries")} moved.` : result.deletedProjects > 0 ? ` ${pluralize(result.deletedProjects, "library", "libraries")} deleted.` : "";
           showToast(`Deleted ${user.displayName}.${moved}`, "success");
         }}
       />

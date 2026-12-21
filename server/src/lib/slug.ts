@@ -9,6 +9,20 @@ export function nameFromFileName(fileName: string): string {
   return name || "Icon";
 }
 
+export function duplicateDisplayName(baseName: string, duplicateNumber: number): string {
+  const suffix = `-${duplicateNumber}`;
+  return `${baseName.slice(0, MAX_LENGTH - suffix.length).trimEnd()}${suffix}`;
+}
+
+export function normalizeLegacyDuplicateName(name: string, slug: string): string {
+  const match = name.match(/^(.*?) \((\d+)\)$/);
+  if (!match) return name;
+  const [, baseName, duplicateNumber] = match;
+  if (!baseName || !duplicateNumber) return name;
+  if (slug.toLowerCase() !== `${slugify(baseName)}-${duplicateNumber}`.toLowerCase()) return name;
+  return duplicateDisplayName(baseName, Number(duplicateNumber));
+}
+
 // "Arrow Left!" -> "arrow-left". Letters with accents lose the accent. Falls back to "icon".
 export function slugify(name: string): string {
   const slug = name

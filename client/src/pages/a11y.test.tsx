@@ -51,12 +51,14 @@ beforeEach(() => {
   // axe probes canvas support; jsdom has none and would log an error each time.
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   window.localStorage.clear();
-  vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ name: "Feather", description: "Line icons", iconCount: 3, visibility: "public" }), makeProject({ name: "Fonty", purpose: "font", isArchived: false })], total: 2, page: 1, limit: 100 });
+  vi.mocked(projectsApi.listAllProjects).mockResolvedValue([makeProject({ id: "p1", name: "Feather" }), makeProject({ name: "Glyphs", purpose: "font", visibility: "organization" })]);
+  vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [makeProject({ name: "Feather", description: "Line icons", iconCount: 3, visibility: "organization" }), makeProject({ name: "Fonty", purpose: "font", isArchived: false })], total: 2, page: 1, limit: 100 });
   vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
   vi.mocked(iconsApi.searchIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 24 });
-  vi.mocked(projectsApi.getProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 2, trashCount: 1, purpose: "sprite", visibility: "public" }));
+  vi.mocked(projectsApi.getProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 2, trashCount: 1, purpose: "sprite", visibility: "organization" }));
   vi.mocked(foldersApi.listFolders).mockResolvedValue({ folders, uncategorizedCount: 1 });
-  vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params) => (params?.trash ? { icons: [icons[2] as ReturnType<typeof makeIcon>], total: 1, page: 1, limit: 200 } : { icons: icons.slice(0, 2), total: 2, page: 1, limit: 200 }));
+  // The icons are in no folder; All Icons shows one section per folder, so the folders themselves come back empty.
+  vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params) => (params?.trash ? { icons: [icons[2] as ReturnType<typeof makeIcon>], total: 1, page: 1, limit: 200 } : params?.folderId !== undefined && params.folderId !== "root" ? { icons: [], total: 0, page: 1, limit: 200 } : { icons: icons.slice(0, 2), total: 2, page: 1, limit: 200 }));
   vi.mocked(iconsApi.getIcon).mockResolvedValue({ ...(icons[0] as ReturnType<typeof makeIcon>), svg: SVG, versions: [{ id: "v1", byteSize: 100, createdAt: "2026-10-10T10:00:00.000Z" }] });
   vi.mocked(adminApi.listUsers).mockResolvedValue({ users: [{ id: "u1", displayName: "Ada Lovelace", email: "ada@example.com", provider: "google", picture: null, createdAt: "2026-10-01T10:00:00.000Z", lastLoginAt: "2026-10-19T10:00:00.000Z", projectCount: 2, iconCount: 9, activeTokens: 1, isAdmin: true, isSelf: true }, { id: "u2", displayName: "Bob", email: "bob@example.com", provider: "microsoft", picture: null, createdAt: "2026-10-01T10:00:00.000Z", lastLoginAt: null, projectCount: 1, iconCount: 2, activeTokens: 0, isAdmin: false, isSelf: false }], total: 2, page: 1, limit: 25 });
   vi.mocked(adminApi.getAdminStats).mockResolvedValue({ users: 5, admins: 1, members: 4, googleUsers: 3, microsoftUsers: 1, projects: 7, publicProjects: 3, privateProjects: 4, spriteProjects: 4, fontProjects: 3, draftProjects: 1, icons: 42, fontBuilds: 2, activeTokens: 3 });
@@ -126,23 +128,23 @@ describe("signed-out and shell", () => {
 });
 
 describe("dashboard", () => {
-  it("project list, filters and the new project dialog", async () => {
+  it("library list, filters and the new library dialog", async () => {
     renderAt("/", <DashboardPage />);
     await screen.findByRole("heading", { name: "Feather" });
     await clean();
-    await userEvent.click(screen.getByRole("button", { name: "New Project" }));
+    await userEvent.click(screen.getByRole("button", { name: "New library" }));
     await clean();
   });
 
   it("empty state and a search with icon results", async () => {
-    vi.mocked(projectsApi.listProjects).mockResolvedValue({ projects: [], total: 0, page: 1, limit: 100 });
+    vi.mocked(projectsApi.listAllProjects).mockResolvedValue([]);
     renderAt("/", <DashboardPage />);
-    await screen.findByText(/No projects/i);
+    await screen.findByText(/no libraries yet/);
     await clean();
   });
 });
 
-describe("project workspace", () => {
+describe("library workspace", () => {
   it("icons as a grid, with a selection and the bulk bar", async () => {
     project("/projects/p1");
     await screen.findByRole("button", { name: "Open Home" }, { timeout: 8000 });
@@ -205,7 +207,7 @@ describe("project workspace", () => {
     await clean();
   });
 
-  it("a read-only project", async () => {
+  it("a read-only library", async () => {
     vi.mocked(projectsApi.getProject).mockResolvedValue(makeDetail({ id: "p1", name: "Feather", access: READ_ONLY, purpose: "sprite" }));
     project("/projects/p1");
     await screen.findByRole("button", { name: "Open Home" });
@@ -259,9 +261,9 @@ describe("admin and tokens", () => {
     await clean();
   });
 
-  it("the project list for admins, with the Manage menu open", async () => {
+  it("the library list for admins, with the Manage menu open", async () => {
     renderAt("/admin/projects", <AdminProjectsPage />);
-    await screen.findByRole("table", { name: "Projects" });
+    await screen.findByRole("table", { name: "Libraries" });
     await clean();
     await userEvent.click(screen.getByRole("button", { name: "Delete Feather" }));
     await clean();

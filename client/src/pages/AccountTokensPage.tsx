@@ -28,7 +28,7 @@ export default function AccountTokensPage() {
   const max = tokens.data?.maxActive ?? 10;
 
   return (
-    <main id="main" tabIndex={-1} className="mx-auto max-w-3xl px-4 pb-16 pt-[calc(57px+2rem)] outline-none">
+    <main id="main" tabIndex={-1} className="mx-auto max-w-3xl px-4 pb-16 pt-[calc(48px+2rem)] outline-none">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">API Tokens</h1>
         <Button variant="primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)} disabled={active >= max}>
@@ -36,7 +36,7 @@ export default function AccountTokensPage() {
         </Button>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        A token lets the command line or a script act as you. A read-only token can list and download; a read and write token can also change your projects. It expires after the time you choose, never has admin rights and cannot create other tokens. Treat it like a password, and revoke it if it leaks.
+        A token lets the command line or a script act as you. A read-only token can list and download; a read and write token can also change your libraries. It expires after the time you choose, never has admin rights and cannot create other tokens. Treat it like a password, and revoke it if it leaks.
       </p>
 
       {tokens.error && !tokens.data ? (

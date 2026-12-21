@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 import Icon from "../../src/models/Icon.js";
 import IconVersion from "../../src/models/IconVersion.js";
 import Folder from "../../src/models/Folder.js";
+import Organization from "../../src/models/Organization.js";
+import Project from "../../src/models/Project.js";
 import ProjectGroup from "../../src/models/ProjectGroup.js";
 import { SVG, hasDatabase, startHarness, type TestUser } from "./harness.js";
 
@@ -50,7 +52,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(p.visibility, "private");
       assert.equal(p.iconCount, 0);
       assert.equal(p.owner.id, owner.id);
-      assert.deepEqual(p.access, { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canManage: true });
+      assert.deepEqual(p.access, { canView: true, canCopyFrom: true, canEdit: true, canAddIcons: true, canShare: true, canManage: true });
     });
 
     it("rejects bad input with 400 and a readable message", async () => {
@@ -77,14 +79,14 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     let pub: any;
     let priv: any;
     before(async () => {
-      pub = await makeProject(owner.token, { name: "Public one", visibility: "public" });
+      pub = await makeProject(owner.token, { name: "Public one", visibility: "organization" });
       priv = await makeProject(owner.token, { name: "Private one", visibility: "private" });
     });
 
     it("lets another user see a public project, read-only", async () => {
       const r = await h.call(other.token, "GET", `/api/projects/${pub.id}`);
       assert.equal(r.status, 200);
-      assert.deepEqual(r.body.access, { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canManage: false });
+      assert.deepEqual(r.body.access, { canView: true, canCopyFrom: true, canEdit: false, canAddIcons: false, canShare: false, canManage: false });
       assert.equal(r.body.owner.email, undefined, "other users do not see the owner's email");
     });
 
@@ -95,7 +97,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     });
 
     it("hides a public draft from other users but keeps it visible to its owner and admins", async () => {
-      const draft = await makeProject(owner.token, { name: "Public draft", visibility: "public" });
+      const draft = await makeProject(owner.token, { name: "Public draft", visibility: "organization" });
       assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${draft.id}`, { isArchived: true })).status, 200);
 
       assert.equal((await h.call(other.token, "GET", `/api/projects/${draft.id}`)).status, 404);
@@ -120,15 +122,26 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
 
     it("lets the owner update, change visibility and archive, but never the purpose", async () => {
       const p = await makeProject(owner.token, { name: "Editable" });
-      let r = await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { name: "Renamed", visibility: "public", color: "#10b981" });
+      // Public is not a choice.
+      assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "public" })).status, 400);
+      let r = await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { name: "Renamed", visibility: "private", color: "#10b981" });
       assert.equal(r.status, 200);
       assert.equal(r.body.name, "Renamed");
-      assert.equal(r.body.visibility, "public");
+      assert.equal(r.body.visibility, "private");
       assert.equal(r.body.color, "#10b981");
       assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { purpose: "font" })).status, 400);
       assert.equal((await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, {})).status, 400);
+      // A private library is never a draft; only a Community one is.
+      r = await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { isArchived: true });
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error, "Only a Sync Community library can be a draft.");
+      assert.equal((await h.call(owner.token, "POST", "/api/projects", { name: "Private draft", isArchived: true })).status, 400);
+      await h.makeCommunity(p.id);
       r = await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { isArchived: true });
       assert.equal(r.body.isArchived, true);
+      // Making it private ends the draft.
+      r = await h.call(owner.token, "PATCH", `/api/projects/${p.id}`, { visibility: "private" });
+      assert.equal(r.body.isArchived, false);
     });
   });
 
@@ -136,11 +149,11 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     let mineP: any, minePriv: any, theirsPub: any, theirsPriv: any, theirsDraft: any;
     before(async () => {
       const lister = await h.makeUser("lister");
-      mineP = await makeProject(lister.token, { name: "Zeta mine public", visibility: "public", prefix: "zeta" });
+      mineP = await makeProject(lister.token, { name: "Zeta mine public", visibility: "organization", prefix: "zeta" });
       minePriv = await makeProject(lister.token, { name: "Alpha mine private", purpose: "font" });
-      theirsPub = await makeProject(owner.token, { name: "Theirs public", visibility: "public" });
+      theirsPub = await makeProject(owner.token, { name: "Theirs public", visibility: "organization" });
       theirsPriv = await makeProject(owner.token, { name: "Theirs private" });
-      theirsDraft = await makeProject(owner.token, { name: "Theirs draft", visibility: "public" });
+      theirsDraft = await makeProject(owner.token, { name: "Theirs draft", visibility: "organization" });
       await h.call(owner.token, "PATCH", `/api/projects/${theirsDraft.id}`, { isArchived: true });
       (globalThis as any).__lister = lister;
     });
@@ -176,6 +189,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     });
 
     it("hides archived projects unless asked", async () => {
+      await h.makeCommunity(minePriv.id);
       await h.call(lister().token, "PATCH", `/api/projects/${minePriv.id}`, { isArchived: true });
       assert.deepEqual(names(await h.call(lister().token, "GET", "/api/projects?scope=mine")), ["Zeta mine public"]);
       assert.deepEqual(names(await h.call(lister().token, "GET", "/api/projects?scope=mine&status=archived")), ["Alpha mine private"]);
@@ -194,7 +208,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     });
 
     it("lists projects with large icon sets without exceeding MongoDB's aggregation sort memory limit", async () => {
-      const project = await makeProject(owner.token, { name: "Large sample sort regression", visibility: "public" });
+      const project = await makeProject(owner.token, { name: "Large sample sort regression", visibility: "organization" });
       const svg = SVG(" ".repeat(900_000));
       const projectObjectId = new mongoose.Types.ObjectId(project.id);
       await Icon.insertMany(
@@ -232,6 +246,84 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
   });
 
   describe("project groups", () => {
+    it("keeps the order the owner arranges, puts groups made later first, and moves libraries between groups", async () => {
+      const arranger = await h.makeUser("arranger");
+      const make = async (name: string) => (await h.call(arranger.token, "POST", "/api/projects/groups", { name })).body.id as string;
+      const [a, b, c] = [await make("Arrange A"), await make("Arrange B"), await make("Arrange C")];
+      const names = async () => (await h.call(arranger.token, "GET", "/api/projects/groups")).body.groups.map((group: { name: string }) => group.name);
+      assert.deepEqual(await names(), ["Arrange C", "Arrange B", "Arrange A"]);
+
+      const r = await h.call(arranger.token, "PUT", "/api/projects/groups/order", { groupIds: [b, a, c] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body.groups.map((group: { name: string }) => group.name), ["Arrange B", "Arrange A", "Arrange C"]);
+      assert.equal((await h.call(arranger.token, "PATCH", `/api/projects/groups/${c}`, { name: "Arrange C2" })).status, 200);
+      await make("Arrange D");
+      assert.deepEqual(await names(), ["Arrange D", "Arrange B", "Arrange A", "Arrange C2"]);
+
+      const library = (await h.call(arranger.token, "POST", "/api/projects", { name: "Movable", groupId: a })).body;
+      const moved = await h.call(arranger.token, "PATCH", `/api/projects/${library.id}`, { groupId: b });
+      assert.equal(moved.status, 200, JSON.stringify(moved.body));
+      assert.equal(moved.body.groupId, b);
+      assert.equal((await h.call(arranger.token, "PATCH", `/api/projects/${library.id}`, { groupId: null })).body.groupId, null);
+    });
+
+    it("lets a Sync Community library join a group that is already in Community, even someone else's", async () => {
+      const org = String((await Organization.create({ provider: "microsoft", externalId: "tenant-community", name: "sync.test" }))._id);
+      const curator = await h.makeUser("curator", { organizationId: org });
+      const joiner = await h.makeUser("joiner", { organizationId: org });
+      const groupOf = async (token: string, name: string) => (await h.call(token, "POST", "/api/projects/groups", { name })).body.id as string;
+      const curated = await groupOf(curator.token, "Curated Community Set");
+      const hidden = await groupOf(curator.token, "Curator private set");
+      const made = await h.call(curator.token, "POST", "/api/projects", { name: "Curated community", groupId: curated, visibility: "organization" });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      await h.call(curator.token, "POST", "/api/projects", { name: "Curated private", groupId: hidden });
+
+      const listed = await h.call(joiner.token, "GET", "/api/projects/groups/community");
+      assert.equal(listed.status, 200, JSON.stringify(listed.body));
+      const entry = listed.body.groups.find((group: { id: string }) => group.id === curated);
+      assert.ok(entry, "the Community group is listed");
+      assert.equal(entry.name, "Curated Community Set");
+      assert.equal(entry.projectCount, 1);
+      assert.equal(entry.mine, false);
+      assert.equal(entry.ownerName, "curator");
+      assert.ok(!listed.body.groups.some((group: { id: string }) => group.id === hidden), "a group with no Community library is not listed");
+      // Someone outside the organization does not see it.
+      assert.ok(!(await h.call(other.token, "GET", "/api/projects/groups/community")).body.groups.some((group: { id: string }) => group.id === curated));
+
+      const library = (await h.call(joiner.token, "POST", "/api/projects", { name: "Joiner set" })).body;
+      // Private libraries cannot join, and neither can a group that is not in Community.
+      assert.equal((await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { groupId: curated })).status, 400);
+      assert.equal((await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: hidden })).status, 400);
+
+      const joined = await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: curated });
+      assert.equal(joined.status, 200, JSON.stringify(joined.body));
+      assert.equal(joined.body.groupId, curated);
+      assert.equal(joined.body.visibility, "organization");
+      const after = (await h.call(joiner.token, "GET", "/api/projects/groups/community")).body.groups.find((group: { id: string }) => group.id === curated);
+      assert.equal(after.projectCount, 2);
+      const community = (await h.call(joiner.token, "GET", "/api/projects?scope=public&limit=100")).body.projects.map((p: { name: string }) => p.name);
+      assert.ok(community.includes("Curated community") && community.includes("Joiner set"));
+
+      // Made private again, it leaves the other person's group.
+      const back = await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "private" });
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      assert.equal(back.body.groupId, null);
+
+      // When the group's owner deletes it, other people's libraries in it go to General too.
+      await h.call(joiner.token, "PATCH", `/api/projects/${library.id}`, { visibility: "organization", groupId: curated });
+      assert.equal((await h.call(curator.token, "DELETE", `/api/projects/groups/${curated}`)).status, 200);
+      assert.equal((await h.call(joiner.token, "GET", `/api/projects/${library.id}`)).body.groupId, null);
+    });
+
+    it("only lets people arrange their own groups, each once", async () => {
+      const keeper = await h.makeUser("keeper");
+      const mine = (await h.call(keeper.token, "POST", "/api/projects/groups", { name: "Keeper only order" })).body.id;
+      assert.equal((await h.call(null, "PUT", "/api/projects/groups/order", { groupIds: [mine] })).status, 401);
+      assert.equal((await h.call(other.token, "PUT", "/api/projects/groups/order", { groupIds: [mine] })).status, 400);
+      assert.equal((await h.call(keeper.token, "PUT", "/api/projects/groups/order", { groupIds: [mine, mine] })).status, 400);
+      assert.equal((await h.call(keeper.token, "PUT", "/api/projects/groups/order", { groupIds: ["nope"] })).status, 400);
+    });
+
     it("sorts groups by most recently added or updated, independent of their names", async () => {
       const older = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Alpha group" });
       const newer = await h.call(owner.token, "POST", "/api/projects/groups", { name: "Zulu group" });
@@ -263,7 +355,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(created.status, 201);
       assert.equal(created.body.name, "Design");
 
-      const project = await makeProject(owner.token, { name: "Grouped", visibility: "public", groupId: created.body.id });
+      const project = await makeProject(owner.token, { name: "Grouped", visibility: "organization", groupId: created.body.id });
       assert.equal(project.groupId, created.body.id);
       assert.deepEqual((await h.call(owner.token, "GET", "/api/projects/groups")).body.groups, [
         { id: created.body.id, name: "Design", projectCount: 1, canManage: true },
@@ -392,7 +484,7 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
 
   describe("duplicate", () => {
     it("copies a public project into a private one the copier owns, keeping the folder tree and active icons", async () => {
-      const src = await makeProject(owner.token, { name: "Source", visibility: "public", purpose: "font", prefix: "src" });
+      const src = await makeProject(owner.token, { name: "Source", visibility: "organization", purpose: "font", prefix: "src" });
       const parent = await h.call(owner.token, "POST", `/api/projects/${src.id}/folders`, { name: "Parent" });
       const child = await h.call(owner.token, "POST", `/api/projects/${src.id}/folders`, { name: "Child", parentId: parent.body.id });
       // Make the child sort before its parent, to prove parents are still created first.
@@ -426,12 +518,27 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       const priv = await makeProject(owner.token, { name: "Hidden" });
       assert.equal((await h.call(other.token, "POST", `/api/projects/${priv.id}/duplicate`)).status, 404);
     });
+
+    it("does not duplicate a legacy project with categories deeper than the limit", async () => {
+      const source = await makeProject(owner.token, { name: "Legacy deep", visibility: "organization" });
+      let parentId: mongoose.Types.ObjectId | null = null;
+      for (let depth = 1; depth <= 4; depth += 1) {
+        const folder = await Folder.create({ projectId: new mongoose.Types.ObjectId(source.id), parentId, name: `Level ${depth}`, orderIndex: 0 });
+        parentId = folder._id;
+      }
+
+      const result = await h.call(other.token, "POST", `/api/projects/${source.id}/duplicate`);
+
+      assert.equal(result.status, 400);
+      assert.match(result.body.error, /3 levels/);
+      assert.equal(await Project.countDocuments({ ownerId: new mongoose.Types.ObjectId(other.id), name: "Legacy deep (Copy)" }), 0);
+    });
   });
 
   describe("folders", () => {
     let project: any;
     before(async () => {
-      project = await makeProject(owner.token, { name: "Folder tests", visibility: "public" });
+      project = await makeProject(owner.token, { name: "Folder tests", visibility: "organization" });
     });
     const create = (token: string, body: unknown, id = () => project.id) => h.call(token, "POST", `/api/projects/${id()}/folders`, body);
 
@@ -443,6 +550,23 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(a.body.parentId, null);
       assert.equal(b.body.orderIndex, a.body.orderIndex + 1);
       assert.equal(a1.body.parentId, a.body.id);
+    });
+
+    it("allows three category levels and rejects creation below them", async () => {
+      const p = await makeProject(owner.token, { name: "Category depth" });
+      const mk = (name: string, parentId: string | null = null) =>
+        h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name, parentId });
+      const category = await mk("Category");
+      const subcategory = await mk("Subcategory", category.body.id);
+      const nestedSubcategory = await mk("Nested", subcategory.body.id);
+
+      assert.equal(category.status, 201);
+      assert.equal(subcategory.status, 201);
+      assert.equal(nestedSubcategory.status, 201);
+
+      const tooDeep = await mk("Too deep", nestedSubcategory.body.id);
+      assert.equal(tooDeep.status, 400);
+      assert.match(tooDeep.body.error, /3 levels/);
     });
 
     it("refuses duplicate sibling names, ignoring case, but allows them under different parents", async () => {
@@ -507,6 +631,21 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       const clash = await h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name: "Z", parentId: a.body.id });
       await h.call(owner.token, "PATCH", `/api/folders/${clash.body.id}`, { name: "C" });
       assert.equal((await move(clash.body.id, null)).status, 409, "a sibling with the same name at the destination");
+    });
+
+    it("rejects moves that would place any descendant beyond the third level", async () => {
+      const p = await makeProject(owner.token, { name: "Move depth" });
+      const mk = (name: string, parentId: string | null = null) =>
+        h.call(owner.token, "POST", `/api/projects/${p.id}/folders`, { name, parentId });
+      const category = await mk("Category");
+      const subcategory = await mk("Subcategory", category.body.id);
+      const moving = await mk("Moving");
+      const child = await mk("Child", moving.body.id);
+      const move = await h.call(owner.token, "POST", `/api/folders/${moving.body.id}/move`, { parentId: subcategory.body.id });
+
+      assert.equal(child.status, 201);
+      assert.equal(move.status, 400);
+      assert.match(move.body.error, /3 levels/);
     });
 
     it("refuses to move a folder under a parent from another project", async () => {

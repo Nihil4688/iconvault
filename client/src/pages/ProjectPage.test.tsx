@@ -55,7 +55,7 @@ const arrows = makeFolder({ id: "arrows", name: "Arrows", parentId: "ui", iconCo
 
 beforeEach(() => {
   vi.resetAllMocks();
-  getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 7, trashCount: 2, purpose: "font", visibility: "public", owner: { id: "u1", displayName: "Ada Lovelace" } }));
+  getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", description: "Line icons", iconCount: 7, trashCount: 2, purpose: "font", visibility: "organization", owner: { id: "u1", displayName: "Ada Lovelace" } }));
   listFolders.mockResolvedValue({ folders: [ui, arrows], uncategorizedCount: 4 });
   vi.mocked(iconsApi.listIcons).mockResolvedValue({ icons: [], total: 0, page: 1, limit: 200 });
   // The Sprite and Font tabs read these on mount so the automatic build / history load does not blow up.
@@ -81,14 +81,14 @@ afterEach(() => {
 describe("loading and failure", () => {
   it("shows a loading state first", () => {
     renderPage();
-    expect(screen.getByRole("status", { name: "Loading project" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading library" })).toHaveAttribute("aria-busy", "true");
   });
 
-  it("explains a project that does not exist, with a way back", async () => {
-    getProject.mockRejectedValue(new ApiError("Project not found.", 404));
+  it("explains a library that does not exist, with a way back", async () => {
+    getProject.mockRejectedValue(new ApiError("Library not found.", 404));
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Project not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/dashboard");
+    expect(await screen.findByRole("heading", { name: "Library not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Libraries" })).toHaveAttribute("href", "/dashboard");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -104,14 +104,14 @@ describe("loading and failure", () => {
 describe("sprite or font section", () => {
   const sprite = () => getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
 
-  it("a sprite project has a Sprite section and no Font section", async () => {
+  it("a sprite library has a Sprite section and no Font section", async () => {
     sprite();
     renderPage();
     expect(await screen.findByRole("link", { name: "Sprite Builder" })).toHaveAttribute("href", "/projects/p1/sprite");
     expect(screen.queryByRole("link", { name: "Font Builder" })).not.toBeInTheDocument();
   });
 
-  it("sends a sprite project away from /font, and a font project away from /sprite", async () => {
+  it("sends a sprite library away from /font, and a font library away from /sprite", async () => {
     sprite();
     const first = renderPage("/projects/p1/font");
     await screen.findByRole("heading", { level: 1, name: "Feather" });
@@ -125,8 +125,8 @@ describe("sprite or font section", () => {
   });
 });
 
-describe("moving from one project to another", () => {
-  it("never lets the previous project decide what the next one shows", async () => {
+describe("moving from one library to another", () => {
+  it("never lets the previous library decide what the next one shows", async () => {
     const detail = (id: string, purpose: "sprite" | "font") => makeDetail({ id, name: id === "p1" ? "First" : "Second", purpose });
     let release: (() => void) | undefined;
     getProject.mockImplementation((id: string) => (id === "p1" ? Promise.resolve(detail("p1", "sprite")) : new Promise((resolve) => { release = () => resolve(detail("p2", "font")); })));
@@ -138,7 +138,7 @@ describe("moving from one project to another", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Go to the second" }));
     // While the second project loads, nothing of the first is shown and no redirect happens.
-    expect(await screen.findByRole("status", { name: "Loading project" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Loading library" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: "First" })).not.toBeInTheDocument();
     expect(screen.getByTestId("where").textContent).toBe("/projects/p2/font");
     release?.();
@@ -149,46 +149,90 @@ describe("moving from one project to another", () => {
 });
 
 describe("header", () => {
-  it("shows the AI icon for an MCP-created project", async () => {
-    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "MCP Project", createdVia: "mcp" }));
+  it("clears new icon badges when switching folders", async () => {
+    const added = makeIcon({ id: "new-icon", name: "New icon" });
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify([added.id]));
+    // All Icons shows one section per folder, so the icon (in no folder) belongs only to the whole-library and Uncategorized requests.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === undefined || params.folderId === "root" ? { icons: [added], total: 1, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     renderPage();
 
-    await screen.findByRole("heading", { level: 1, name: "MCP Project" });
+    const icon = await screen.findByRole("button", { name: "Open New icon" });
+    expect(within(icon.closest("li")!).getByText("New")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Uncategorized/ }));
+
+    await waitFor(() => expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull());
+    expect(within(screen.getByRole("button", { name: "Open New icon" }).closest("li")!).queryByText("New")).not.toBeInTheDocument();
+  });
+
+  it("clears new icon badges when leaving the Icons tab", async () => {
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify(["new-icon"]));
+    vi.mocked(projectsApi.listProjectGroups).mockResolvedValue([]);
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
+
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull();
+  });
+
+  it("opens the project's dashboard group from the back button", async () => {
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", groupId: "design" }));
+    window.sessionStorage.setItem("project:p1:newIconIds", JSON.stringify(["new-icon"]));
+    const router = createMemoryRouter([
+      { path: "/dashboard", element: <><p>Dashboard</p><Where /></> },
+      { path: "/projects/:projectId/*", element: <><ProjectPage /><Where /></> },
+    ], { initialEntries: ["/dashboard?tab=mine&group=old-group", "/projects/p1"], initialIndex: 1 });
+    render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
+
+    await screen.findByRole("heading", { level: 1, name: "Feather" });
+    await userEvent.click(screen.getByRole("button", { name: "Back to dashboard" }));
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/dashboard?tab=mine&group=design");
+    expect(window.sessionStorage.getItem("project:p1:newIconIds")).toBeNull();
+  });
+
+  it("shows the AI icon for an MCP-created library", async () => {
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "MCP Library", createdVia: "mcp" }));
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1, name: "MCP Library" });
     expect(screen.getByRole("img", { name: "Created with MCP" })).toBeInTheDocument();
   });
 
-  it("shows the project, its badges and owner, and links to each section with counts", async () => {
+  it("shows the library, its badges and owner, and links to each section with counts", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { level: 1, name: "Feather" })).toBeInTheDocument();
     // The prefix and the description are not shown in the project bar area.
     expect(screen.queryByText("Line icons")).not.toBeInTheDocument();
-    expect(screen.getByText("Public")).toBeInTheDocument();
-    expect(screen.getByText("Icon Font Project")).toBeInTheDocument();
+    expect(screen.getByText("Sync Community")).toBeInTheDocument();
+    expect(screen.getByText("Font")).toBeInTheDocument();
     expect(screen.queryByText(/^Prefix:/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Font Builder" })).toHaveAttribute("href", "/projects/p1/font");
     expect(screen.queryByRole("link", { name: "Sprite Builder" })).not.toBeInTheDocument();
     expect(screen.queryByText(/^by /)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Feather")).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Libraries" })).not.toBeInTheDocument();
 
-    const nav = screen.getByRole("navigation", { name: "Project Sections" });
+    const nav = screen.getByRole("navigation", { name: "Library Sections" });
     expect(within(nav).getByRole("link", { name: /Icons/ })).toHaveTextContent("7");
     // The Trash tab shows its label alongside the icon and has no count.
     expect(within(nav).getByText("Trash")).not.toHaveClass("sr-only");
-    expect(within(nav).queryByRole("link", { name: "Project Settings" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Library Settings" })).not.toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /Icons/ })).toHaveAttribute("aria-current", "page");
 
-    const settingsLink = within(screen.getByRole("banner")).getByRole("link", { name: "Project Settings" });
+    const settingsLink = within(screen.getByRole("banner")).getByRole("link", { name: "Library Settings" });
     expect(settingsLink).toHaveClass("border", "border-border");
     const uploadButton = within(screen.getByRole("banner")).getAllByRole("button", { name: "Upload Icons" })[0];
     expect(settingsLink.compareDocumentPosition(uploadButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says the project is read-only when the user cannot edit it", async () => {
+  it("says the library is read-only when the user cannot edit it", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", access: READ_ONLY, owner: { id: "u2", displayName: "Grace" } }));
     renderPage();
-    expect(await screen.findByRole("note")).toHaveTextContent(/only its owner can change it/i);
+    expect(await screen.findByRole("note")).toHaveTextContent(/can view this library but not change it/i);
     expect(screen.queryByRole("button", { name: "New folder" })).not.toBeInTheDocument();
   });
 
@@ -199,7 +243,7 @@ describe("header", () => {
     expect(screen.getByRole("button", { name: "New folder" })).toBeInTheDocument();
   });
 
-  it("marks a draft project", async () => {
+  it("marks a draft library", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", isArchived: true }));
     renderPage();
     expect(await screen.findByText("Draft")).toBeInTheDocument();
@@ -207,6 +251,13 @@ describe("header", () => {
 });
 
 describe("sections", () => {
+  it("keeps the folder panel from scrolling with its fixed footer", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+
+    expect(screen.getByRole("complementary", { name: "Folders" })).toHaveClass("min-h-0", "overflow-hidden");
+  });
+
   it("lets the folder sidebar fill the remaining viewport height", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
@@ -231,7 +282,7 @@ describe("sections", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/trash");
     expect(screen.getByRole("heading", { name: "Trash" }).closest("section")?.parentElement?.parentElement?.parentElement).toHaveClass("overflow-hidden");
 
-    await userEvent.click(screen.getByRole("link", { name: "Project Settings" }));
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
     expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
   });
 
@@ -253,6 +304,8 @@ describe("icon selection across tabs", () => {
   beforeEach(() => {
     vi.mocked(iconsApi.listIcons).mockImplementation((_id, params = {}) => {
       if (params.trash) return Promise.resolve({ icons: [], total: 0, page: 1, limit: 1000 });
+      // The icons live in UI; All Icons shows one section per folder, so the other folders are empty here.
+      if (params.folderId !== undefined && params.folderId !== "ui") return Promise.resolve({ icons: [], total: 0, page: 1, limit: 200 });
       return Promise.resolve({ icons: threeIcons(), total: 3, page: 1, limit: 200 });
     });
     vi.mocked(iconsApi.batchOptimizeIcons).mockResolvedValue({ requested: 0, matched: 0, optimized: 0, bytesBefore: 0, bytesAfter: 0, failed: [] });
@@ -335,6 +388,8 @@ describe("icon selection across tabs", () => {
   });
 
   it("keeps a selection when switching between folders", async () => {
+    // The same icons are offered in Arrows too, so the selection can be seen there.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === "ui" || params.folderId === "arrows" || params.folderId === undefined ? { icons: threeIcons(), total: 3, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage("/projects/p1?folder=ui");
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -347,6 +402,8 @@ describe("icon selection across tabs", () => {
   });
 
   it("keeps a folder-origin selection when switching through All icons to another folder", async () => {
+    // The same icons are offered in Arrows too, so the selection can be seen there.
+    vi.mocked(iconsApi.listIcons).mockImplementation(async (_id, params = {}) => (params.folderId === "ui" || params.folderId === "arrows" || params.folderId === undefined ? { icons: threeIcons(), total: 3, page: 1, limit: 200 } : { icons: [], total: 0, page: 1, limit: 200 }));
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage("/projects/p1?folder=ui");
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -376,7 +433,7 @@ describe("icon selection across tabs", () => {
     expect(screen.queryByText("1 icon selected")).not.toBeInTheDocument();
   });
 
-  it("keeps the selection when the user moves between Trash, Project Settings and the Icons tab without building anything", async () => {
+  it("keeps the selection when the user moves between Trash, Library Settings and the Icons tab without building anything", async () => {
     getProject.mockResolvedValue(makeDetail({ id: "p1", name: "Feather", purpose: "sprite" }));
     renderPage();
     await screen.findByRole("button", { name: "Open Alpha" });
@@ -387,7 +444,7 @@ describe("icon selection across tabs", () => {
     await userEvent.click(screen.getByRole("link", { name: /Trash/ }));
     expect(await screen.findByText("The trash is empty.")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("link", { name: "Project Settings" }));
+    await userEvent.click(screen.getByRole("link", { name: "Library Settings" }));
     expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("link", { name: /Icons/ }));
@@ -466,7 +523,7 @@ describe("icon selection across tabs", () => {
     );
   });
 
-  it("automatically builds uncategorized icons when entering Font Builder from the project root", async () => {
+  it("automatically builds uncategorized icons when entering Font Builder from the library root", async () => {
     fontAutoBuild.enabled = true;
     fontAutoBuild.delayMs = 0;
     renderPage();
@@ -548,7 +605,7 @@ describe("folder selection", () => {
     expect(screen.getByRole("button", { name: /^All icons/ })).toHaveAttribute("aria-current", "true");
   });
 
-  it("uses the project's icon count for All icons and the folder list's count for Uncategorized", async () => {
+  it("uses the library's icon count for All icons and the folder list's count for Uncategorized", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByRole("button", { name: /^All icons/ })).toHaveTextContent("7");
@@ -668,22 +725,22 @@ describe("dropping icons on a folder", () => {
   });
 
   it("reports a failure", async () => {
-    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("You can only change projects you own.", 403));
+    vi.mocked(iconsApi.batchMoveIcons).mockRejectedValue(new ApiError("You can only change libraries you own.", 403));
     renderPage();
     await screen.findByRole("heading", { level: 1 });
     await drop(/^Uncategorized/, ["a"]);
     expect(iconsApi.batchMoveIcons).toHaveBeenCalledWith("p1", ["a"], null);
-    expect(await screen.findByText("You can only change projects you own.")).toBeInTheDocument();
+    expect(await screen.findByText("You can only change libraries you own.")).toBeInTheDocument();
   });
 });
 
-describe("the project name in the bar", () => {
+describe("the library name in the bar", () => {
   it("is 16px, cut off with an ellipsis when long, and never pushes the badges onto another row", async () => {
-    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "A very long project name that goes on and on and on (Copy)", purpose: "sprite", visibility: "private" }));
+    getProject.mockResolvedValue(makeDetail({ id: "p1", name: "A very long library name that goes on and on and on (Copy)", purpose: "sprite", visibility: "private" }));
     renderPage();
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading).toHaveClass("truncate", "min-w-0", "text-base");
-    expect(heading).toHaveAttribute("title", "A very long project name that goes on and on and on (Copy)");
+    expect(heading).toHaveAttribute("title", "A very long library name that goes on and on and on (Copy)");
     const badges = screen.getByText("Private").closest("div") as HTMLElement;
     expect(badges).toHaveClass("shrink-0", "flex-nowrap");
     expect(heading.parentElement).not.toHaveClass("flex-wrap");

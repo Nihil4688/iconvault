@@ -22,7 +22,7 @@ function Avatar({ user, className }: { user: CurrentUser; className?: string }) 
   }
   return (
     // The initials are drawn by CSS (data-initials) rather than written as text, so they are not part of the button's visible text and its accessible name can match the visible name.
-    <span aria-hidden="true" data-initials={initialsOf(user.displayName, user.email)} className={cn("flex items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground after:content-[attr(data-initials)]", className)} />
+    <span aria-hidden="true" data-initials={initialsOf(user.displayName, user.email)} className={cn("flex items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary after:content-[attr(data-initials)]", className)} />
   );
 }
 
@@ -71,11 +71,11 @@ export default function UserMenu({ user, onSignOut }: { user: CurrentUser; onSig
         aria-controls={open ? menuId : undefined}
         aria-label={`Account Menu for ${user.displayName || user.email}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-9 items-center gap-2 rounded-full border border-border bg-card py-1 pl-1 pr-2 text-sm text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="flex h-8 items-center gap-2 rounded-lg border border-border bg-background pl-0.75 pr-2 text-[13px] text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <Avatar user={user} className="h-6 w-6" />
         <span className="hidden max-w-32 truncate font-medium sm:inline">{user.displayName || user.email}</span>
-        <ChevronDown aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 opacity-60" />
       </button>
 
       {open && (

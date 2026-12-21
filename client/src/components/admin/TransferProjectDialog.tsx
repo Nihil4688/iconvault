@@ -17,7 +17,7 @@ type TransferProjectDialogProps = {
 
 export default function TransferProjectDialog({ open, onClose, ...rest }: TransferProjectDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Transfer Ownership" description="Move this project to another user." size="md">
+    <Dialog open={open} onClose={onClose} title="Transfer Ownership" description="Move this library to another user." size="md">
       <TransferForm onClose={onClose} {...rest} />
     </Dialog>
   );
@@ -42,7 +42,7 @@ function TransferForm({ project, onClose, onTransferred }: Omit<TransferProjectD
       onTransferred(await transferProject(project.id, target));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not transfer the project.");
+      setError(err instanceof Error ? err.message : "Could not transfer the library.");
     } finally {
       setBusy(false);
     }

@@ -34,14 +34,14 @@ const duplicateOptions: { value: DuplicateStrategy; label: string }[] = [
 
 export default function CopyFromProjectDialog({ open, onClose, ...rest }: CopyFromProjectDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title="Copy from Another Project" description="Pick icons from one of your projects or a public project." size="lg">
+    <Dialog open={open} onClose={onClose} title="Copy from Another Library" description="Pick icons from one of your libraries or a public library." size="lg">
       <CopyFromProjectForm onClose={onClose} {...rest} />
     </Dialog>
   );
 }
 
 export function CopyFromProjectForm({ targetProjectId, targetFolders, showRootOption = true, defaultFolderId, onClose, onCopied, active = true }: Omit<CopyFromProjectDialogProps, "open"> & { active?: boolean }) {
-  const projects = useResource("copy-sources", () => listProjects({ scope: "all", status: "active", limit: 100 }));
+  const projects = useResource("copy-sources", () => listProjects({ scope: "all", status: "all", limit: 100 }));
   const sources = (projects.data?.projects ?? []).filter((p) => p.id !== targetProjectId);
 
   const [chosen, setChosen] = useState("");
@@ -59,7 +59,7 @@ export function CopyFromProjectForm({ targetProjectId, targetFolders, showRootOp
     value: project.id,
     label: `${project.name} ${pluralize(project.iconCount, "icon")}`,
   }));
-  const selectedSource = sourceOptions.find((option) => option.value === sourceId) ?? sourceOptions[0] ?? { value: "", label: "Loading projects…" };
+  const selectedSource = sourceOptions.find((option) => option.value === sourceId) ?? sourceOptions[0] ?? { value: "", label: "Loading libraries…" };
   const query = useDebounced(search.trim(), 300);
   const sourceFolders = useResource(sourceId ? `copy-folders:${sourceId}` : null, () => listFolders(sourceId));
   const availableFolders = sourceFolders.loading ? [] : sourceFolders.data?.folders ?? [];
@@ -107,7 +107,7 @@ export function CopyFromProjectForm({ targetProjectId, targetFolders, showRootOp
   if (!projectsLoading && sources.length === 0) {
     return (
       <div>
-        <p className="text-sm text-muted-foreground">There is no other project to copy from yet.</p>
+        <p className="text-sm text-muted-foreground">There is no other library to copy from yet.</p>
         {active && (
           <DialogFooter>
             <Button variant="primary" onClick={onClose}>

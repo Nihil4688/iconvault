@@ -56,7 +56,9 @@ describe("createProjectSchema", () => {
 
 describe("updateProjectSchema", () => {
   it("accepts a partial change", () => {
-    assert.deepEqual(updateProjectSchema.parse({ visibility: "public" }), { visibility: "public" });
+    assert.deepEqual(updateProjectSchema.parse({ visibility: "organization" }), { visibility: "organization" });
+    // Public is no longer offered; Sync Community (organization) replaced it.
+    assert.equal(updateProjectSchema.safeParse({ visibility: "public" }).success, false);
     assert.deepEqual(updateProjectSchema.parse({ isArchived: true, name: " New " }), { isArchived: true, name: "New" });
   });
 
