@@ -454,7 +454,7 @@ export default function DashboardPage() {
               <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
             </DropdownSelect>
             <input type="file" accept=".zip,application/zip" aria-label="Library Export File" className="hidden" onChange={handleImportChosen} />
-            <Button size="sm" variant="primary" className="px-2.5 text-xs" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)}>
+            <Button size="sm" variant="primary" className="px-2.5 py-4.5 text-sm" icon={<Plus aria-hidden="true" className="h-4 w-4" />} onClick={() => setCreating(true)}>
               New library
             </Button>
           </div>
