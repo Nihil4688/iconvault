@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/http";
-import { createFolder, deleteFolder, listFolders, moveFolder, renameFolder } from "../api/folders";
+import { createFolder, deleteFolder, listFolders, renameFolder } from "../api/folders";
 import { batchMoveIcons, batchRestoreIcons, listIcons, trashUncategorizedIcons } from "../api/icons";
 import { getProject, updateProject } from "../api/projects";
 import type { FolderItem, FolderList, IconItem } from "../api/types";
@@ -222,10 +222,6 @@ export default function ProjectPage() {
                     }}
                     onRename={async (folder, name) => {
                       await renameFolder(folder.id, name);
-                      folders.reload();
-                    }}
-                    onMove={async (folder, parentId) => {
-                      await moveFolder(folder.id, { parentId });
                       folders.reload();
                     }}
                     onDelete={async (folder) => {

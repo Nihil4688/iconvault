@@ -542,14 +542,15 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
     });
     const create = (token: string, body: unknown, id = () => project.id) => h.call(token, "POST", `/api/projects/${id()}/folders`, body);
 
-    it("creates root folders and subfolders in order", async () => {
+    it("creates root folders and rejects subfolders", async () => {
       const a = await create(owner.token, { name: "A" });
       const b = await create(owner.token, { name: "B" });
       const a1 = await create(owner.token, { name: "A1", parentId: a.body.id });
       assert.equal(a.status, 201);
       assert.equal(a.body.parentId, null);
       assert.equal(b.body.orderIndex, a.body.orderIndex + 1);
-      assert.equal(a1.body.parentId, a.body.id);
+      assert.equal(a1.status, 400);
+      assert.match(a1.body.error, /cannot be nested|nest/i);
     });
 
     it("allows three category levels and rejects creation below them", async () => {

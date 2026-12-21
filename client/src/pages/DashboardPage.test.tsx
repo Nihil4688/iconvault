@@ -107,7 +107,7 @@ describe("where libraries are listed", () => {
     expect(within(mine).queryByRole("link", { name: "Outline" })).not.toBeInTheDocument();
     await userEvent.click(within(nav()).getByRole("button", { name: "Product UI 1" }));
     expect(where()).toBe("/dashboard?tab=mine&group=g1");
-    expect(screen.getByRole("heading", { level: 1, name: "Product UI" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "My libraries / Product UI" })).toBeInTheDocument();
     const selectedGroup = await category("My libraries");
     expect(within(selectedGroup).getByRole("link", { name: "Core" })).toBeInTheDocument();
     expect(within(selectedGroup).queryByRole("button", { name: "Product UI 1" })).not.toBeInTheDocument();

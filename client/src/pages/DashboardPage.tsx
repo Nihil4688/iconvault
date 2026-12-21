@@ -410,8 +410,18 @@ export default function DashboardPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div role="region" aria-label="Library filters" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3 sm:px-6">
           <div className="mr-auto min-w-0">
-            {groupTitle && <p className="text-xs font-medium leading-tight text-primary">{heading.title}</p>}
-            <h1 className="truncate text-xl font-bold leading-tight tracking-[-0.02em]">{groupTitle ?? heading.title}</h1>
+            <h1
+              aria-label={groupTitle ? `${heading.title} / ${groupTitle}` : heading.title}
+              className="truncate text-xl font-bold leading-tight tracking-[-0.02em]"
+            >
+              {groupTitle ? (
+                <>
+                  <span className="text-muted-foreground font-medium">{heading.title}</span>
+                  <span aria-hidden="true" className="mx-2 font-medium text-lg text-muted-foreground">/</span>
+                  <span>{groupTitle}</span>
+                </>
+              ) : heading.title}
+            </h1>
             <p className="text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
           </div>
           <div className="relative min-w-45 flex-[1_1_280px] sm:flex-[0_1_280px]">
