@@ -7,7 +7,6 @@ import { cn } from "../../lib/cn";
 import { getDraggedIcons, hasDraggedIcons } from "../../lib/dragIcons";
 import { buildFolderTree, totalIconCount, type FolderNode } from "../../lib/folderTree";
 import ActionMenu, { type MenuAction } from "../ui/ActionMenu";
-import { Button } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { FolderNameDialog } from "./FolderDialogs";
 
@@ -124,59 +123,69 @@ export default function FolderTree({ folders, uncategorizedCount, uncategorizedN
   const showAllIcons = totalCount > 0;
   const showUncategorized = uncategorizedCount > 0;
   const showEmptyState = folders.length === 0 && totalCount === 0 && uncategorizedCount === 0;
+  const createCategory = canEdit && (
+    <li>
+      <div className={cn(rowBase, "hover:bg-accent/60")} style={{ paddingLeft: 4 }}>
+        <span className="h-6 w-6 shrink-0" aria-hidden="true" />
+        <button type="button" className={cn(buttonBase, "text-foreground")} onClick={() => setDialog({ kind: "create" })}>
+          <Plus aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span>New Category</span>
+        </button>
+      </div>
+    </li>
+  );
 
   return (
     <nav aria-label="Folders" className="flex min-h-0 flex-1 flex-col">
       <h2 className="sr-only">Folders</h2>
       <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-4 pt-3 scrollbar-thin">
         {showEmptyState ? (
-          <li className="flex flex-1 flex-col items-center justify-center px-4 pb-4">
-            <div role="status" className="flex flex-col items-center text-center">
-              <FolderPlus aria-hidden="true" className="mb-3 h-8 w-8 text-muted-foreground" />
-              <p className="text-sm font-medium text-foreground">No categories yet</p>
-              <p className="mt-1 text-xs text-muted-foreground">Create a category to organize your icons.</p>
-            </div>
-          </li>
+          <>
+            <li className="flex flex-1 flex-col items-center justify-center px-4 pb-4">
+              <div role="status" className="flex flex-col items-center text-center">
+                <FolderPlus aria-hidden="true" className="mb-3 h-8 w-8 text-muted-foreground" />
+                <p className="text-sm font-medium text-foreground">No categories yet</p>
+                <p className="mt-1 text-xs text-muted-foreground">Create a category to organize your icons.</p>
+              </div>
+            </li>
+            {createCategory}
+          </>
         ) : (
           <>
             {showAllIcons && (
               <li>
                 <div className={cn(rowBase, allSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60")} style={{ paddingLeft: 4 }}>
-                  <span className="h-6 w-6 shrink-0" aria-hidden="true" />
                   <button type="button" onClick={() => onSelect("all")} aria-current={allSelected ? "true" : undefined} className={cn(buttonBase, "font-semibold", !allSelected && "text-foreground")}>
                     <Layers aria-hidden="true" className={cn("h-4 w-4 shrink-0", allSelected ? "text-primary" : "text-muted-foreground")} />
                     <span className="truncate">All Icons</span>
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground">{totalCount}</span>
                   </button>
-                  <span className="h-7 w-7 shrink-0" aria-hidden="true" />
                 </div>
               </li>
             )}
-            {showUncategorized && (
-              <li>
-                <div className={cn(rowBase, rootSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60", dropTarget === "root" && "bg-primary/10 ring-2 ring-primary")} style={{ paddingLeft: 4 }} {...dropHandlers("root", null)}>
-                  <span className="h-6 w-6 shrink-0" aria-hidden="true" />
-                  <button type="button" onClick={() => onSelect("root")} aria-current={rootSelected ? "true" : undefined} className={cn(buttonBase, rootSelected && "font-semibold")}>
-                    <Inbox aria-hidden="true" className={cn("h-4 w-4 shrink-0", rootSelected ? "text-primary" : "text-muted-foreground")} />
-                    <span className="truncate">{looseLabel}</span>
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{uncategorizedCount}</span>
-                  </button>
-                  {looseActions.length > 0 ? <ActionMenu label={`Actions for ${looseLabel}`} actions={looseActions} /> : <span className="h-7 w-7 shrink-0" aria-hidden="true" />}
-                </div>
-              </li>
-            )}
-            {tree.map(renderNode)}
+            <li className="relative">
+              {showAllIcons && <span aria-hidden="true" className="folder-tree-connector absolute bottom-0 left-3 top-0 border-l border-border" />}
+              <ul className="flex flex-col gap-1">
+                {showUncategorized && (
+                  <li>
+                    <div className={cn(rowBase, rootSelected ? "bg-primary/10 text-primary" : "hover:bg-accent/60", dropTarget === "root" && "bg-primary/10 ring-2 ring-primary")} style={{ paddingLeft: 4 }} {...dropHandlers("root", null)}>
+                      <span className="h-6 w-6 shrink-0" aria-hidden="true" />
+                      <button type="button" onClick={() => onSelect("root")} aria-current={rootSelected ? "true" : undefined} className={cn(buttonBase, rootSelected && "font-semibold")}>
+                        <Inbox aria-hidden="true" className={cn("h-4 w-4 shrink-0", rootSelected ? "text-primary" : "text-muted-foreground")} />
+                        <span className="truncate">{looseLabel}</span>
+                        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{uncategorizedCount}</span>
+                      </button>
+                      {looseActions.length > 0 ? <ActionMenu label={`Actions for ${looseLabel}`} actions={looseActions} /> : <span className="h-7 w-7 shrink-0" aria-hidden="true" />}
+                    </div>
+                  </li>
+                )}
+                {tree.map(renderNode)}
+                {createCategory}
+              </ul>
+            </li>
           </>
         )}
       </ul>
-
-      {canEdit && (
-        <div className="shrink-0 border-t border-border p-3">
-          <Button variant="outline-primary" icon={<Plus aria-hidden="true" className="h-4 w-4" />} className="w-full" onClick={() => setDialog({ kind: "create" })}>
-            New Category
-          </Button>
-        </div>
-      )}
 
       <FolderNameDialog
         open={dialog?.kind === "create"}
