@@ -47,7 +47,7 @@ describe("structure", () => {
     expect(screen.getByRole("button", { name: /^Brand/ })).toHaveTextContent("1");
   });
 
-  it("aligns All Icons with the category tree and keeps New Category outside the scrolling list", () => {
+  it("places New Category after the last category in the scrolling list", () => {
     setup();
     const navigation = screen.getByRole("navigation", { name: "Folders" });
     const scrollingList = within(navigation).getAllByRole("list")[0];
@@ -59,18 +59,26 @@ describe("structure", () => {
     const countClassNames = categoryRows.slice(0, 3).map((row) => row.lastElementChild?.className);
 
     expect(scrollingList).toHaveClass("overflow-y-auto");
-    expect(allIconsRow?.firstElementChild).toHaveClass("h-6", "w-6");
     expect(allIconsRow).toHaveStyle({ paddingLeft: "4px" });
     expect(categoryRows.every((row) => row.classList.contains("min-h-9"))).toBe(true);
     expect(countClassNames[0]).toBe(countClassNames[1]);
     expect(countClassNames[0]).toBe(countClassNames[2]);
     expect(allIconsRow).not.toHaveClass("mb-1");
-    expect(createCategory.closest("ul")).toBeNull();
-    expect(createCategory.parentElement).toHaveClass("shrink-0");
-    expect(createCategory).toHaveClass("w-full", "border-primary", "text-primary");
+    expect(createCategory.closest("li")).toBe(createCategory.closest("ul")?.lastElementChild);
+    expect(createCategory).toHaveClass("min-h-9");
   });
 
-  it("keeps the fixed create-category button beside the empty state", async () => {
+  it("draws a thin connector from All Icons down through New Category", () => {
+    setup();
+    const navigation = screen.getByRole("navigation", { name: "Folders" });
+    const connector = navigation.querySelector(".folder-tree-connector");
+
+    expect(connector).toHaveClass("absolute", "border-l", "border-border");
+    expect(connector).toHaveClass("left-3", "top-0", "bottom-0");
+    expect(connector?.parentElement?.previousElementSibling).toBe(screen.getByRole("button", { name: /All Icons/ }).closest("li"));
+  });
+
+  it("keeps the create-category button available beside the empty state", async () => {
     setup({ folders: [], totalCount: 0, uncategorizedCount: 0 });
     expect(screen.queryByRole("button", { name: /All Icons/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Uncategorized/ })).not.toBeInTheDocument();
@@ -80,7 +88,7 @@ describe("structure", () => {
     expect(status.closest("li")).toHaveClass("flex-1", "items-center", "justify-center");
     expect(screen.getAllByRole("button", { name: "New Category" })).toHaveLength(1);
     const createCategory = screen.getByRole("button", { name: "New Category" });
-    expect(createCategory.closest("ul")).not.toBeInTheDocument();
+    expect(createCategory.closest("ul")).toHaveClass("overflow-y-auto");
     await userEvent.click(createCategory);
     expect(screen.getByRole("dialog", { name: "New Category" })).toBeInTheDocument();
   });
