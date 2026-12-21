@@ -46,7 +46,6 @@ function renderBox(access = OWN, visibility: "private" | "organization" = "priva
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing());
-  vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([]);
   vi.mocked(sharingApi.listMembers).mockResolvedValue({ organization: ORG, members: [person("u2", "Ben"), { ...person("u3", "Cara"), picture: "https://photos.test/cara.png" }], match: null });
 });
 
@@ -174,30 +173,14 @@ describe("ShareProjectDialog", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Access for Ben/ })).not.toBeInTheDocument());
   });
 
-  it("shares with Sync Community, which is view only, once a Community group is picked", async () => {
-    vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([{ id: "g9", name: "Brand Essentials", ownerName: "Grace", projectCount: 2, mine: false }]);
+  it("shares with Sync Community directly without a Community group", async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue({} as never);
+    vi.mocked(sharingApi.updateSharing).mockResolvedValue(sharing({ visibility: "organization", groupId: null }));
     renderBox();
     expect(await screen.findByRole("button", { name: "Who can open this library: Only people invited" })).toBeInTheDocument();
     await choose(/^Who can open this library/, "Sync Community");
-    // Nothing is saved yet: the group comes first, with no default.
-    expect(sharingApi.updateSharing).not.toHaveBeenCalled();
-    expect(projectsApi.updateProject).not.toHaveBeenCalled();
-    const field = await screen.findByRole("combobox", { name: /^Community group/ });
-    await waitFor(() => expect(field).toBeEnabled());
-    expect(field).toHaveValue("");
-    expect(screen.getByRole("option", { name: "Select the group" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
-    vi.mocked(sharingApi.getSharing).mockResolvedValue(sharing({ visibility: "organization", groupId: "g9" }));
-    await userEvent.selectOptions(field, "g9");
-    await userEvent.click(screen.getByRole("button", { name: "Share" }));
-    expect(projectsApi.updateProject).toHaveBeenCalledWith("p1", { visibility: "organization", groupId: "g9" });
-    await screen.findByText("Shared with Sync Community.");
-    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
-    // Once shared, the same dropdown shows its group and moves it.
-    expect(screen.getByRole("combobox", { name: /^Community group/ })).toHaveValue("g9");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: /^Community group/ }), "general");
-    expect(projectsApi.updateProject).toHaveBeenLastCalledWith("p1", { groupId: null });
+    expect(sharingApi.updateSharing).toHaveBeenCalledWith("p1", { visibility: "organization" });
+    expect(screen.queryByRole("combobox", { name: /^Community group/ })).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Who can open this library: Sync Community" });
     expect(screen.queryByRole("button", { name: /^Access for the organization/ })).not.toBeInTheDocument();
     expect(screen.getByText("Only view")).toBeInTheDocument();
@@ -205,16 +188,10 @@ describe("ShareProjectDialog", () => {
     expect(screen.queryByText(/Allow editors/)).not.toBeInTheDocument();
   });
 
-  it("goes back to Only people invited when picking a Community group is cancelled", async () => {
-    vi.mocked(projectsApi.listCommunityGroups).mockResolvedValue([]);
+  it("does not show a Community group control", async () => {
     renderBox();
     await screen.findByRole("button", { name: "Who can open this library: Only people invited" });
-    await choose(/^Who can open this library/, "Sync Community");
-    await screen.findByRole("combobox", { name: /^Community group/ });
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("combobox", { name: /^Community group/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Who can open this library: Only people invited" })).toBeInTheDocument();
-    expect(projectsApi.updateProject).not.toHaveBeenCalled();
   });
 
   it("offers no Sync Community when the owner has no organization, and explains the choices", async () => {

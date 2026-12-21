@@ -45,9 +45,6 @@ export type SampleIcon = { id: string; name: string; svg: string };
 export type ProjectOwner = { id: string; displayName: string; email?: string };
 export type ProjectGroup = { id: string; name: string; projectCount: number; canManage: boolean };
 
-// A group shown in Community (it holds at least one Sync Community library), with who made it. `projectCount` counts its Sync Community libraries.
-export type CommunityGroup = { id: string; name: string; ownerName: string; projectCount: number; mine: boolean };
-
 export type ProjectSummary = {
   id: string;
   groupId: string | null;

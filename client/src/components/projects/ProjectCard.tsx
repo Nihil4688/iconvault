@@ -8,6 +8,7 @@ import { cn } from "../../lib/cn";
 import { formatRelative, pluralize } from "../../lib/format";
 import type { LibraryCategory } from "../../lib/libraries";
 import ActionMenu from "../ui/ActionMenu";
+import Badge from "../ui/Badge";
 import { libraryActions, type ProjectCardActions } from "./libraryActions";
 import HighlightText from "../ui/HighlightText";
 import SvgPreview from "../ui/SvgPreview";
@@ -57,6 +58,7 @@ export default function ProjectCard({ project, category, currentUserId, highligh
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <PurposeBadge purpose={project.purpose} />
+          {category === "community" && mine && <Badge className="border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300">My library</Badge>}
           {project.isArchived && <span className="inline-flex h-5.5 items-center rounded-full bg-draft-soft px-2 text-[11.5px] font-semibold text-draft-strong">Draft</span>}
           {project.createdVia === "mcp" && <img src={aiIconUrl} alt="Created with MCP" title="Created with MCP" className="h-4 w-4" />}
         </div>

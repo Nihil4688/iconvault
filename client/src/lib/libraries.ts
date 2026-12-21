@@ -1,4 +1,4 @@
-// How the home screen sorts libraries: into My libraries, Shared and Community, and into groups inside each. ("Library" is the word on the screen; the code and the server call it a project.)
+// How the home screen sorts libraries: into My libraries, Shared and Community, and into groups in My libraries and Shared. ("Library" is the word on the screen; the code and the server call it a project.)
 import type { ProjectGroup, ProjectSummary } from "../api/types";
 
 export const CATEGORIES = ["mine", "shared", "community"] as const;
@@ -10,13 +10,6 @@ export type LibraryTab = "all" | LibraryCategory;
 export const GENERAL = "general";
 
 export type LibraryGroup = { id: string; name: string; items: ProjectSummary[]; group: ProjectGroup | null };
-
-// "My projects" in Community: your own Community libraries from every group and General, in one place, so you can find and update what you contributed. It sits above the groups and is not a real group.
-export const MY_PROJECTS = "my-projects";
-
-export function myCommunityProjects(projects: ProjectSummary[], userId: string): LibraryGroup {
-  return { id: MY_PROJECTS, name: "My projects", items: userId ? projects.filter((project) => isCommunity(project) && project.owner.id === userId) : [], group: null };
-}
 
 // Community holds the Sync Community libraries (everyone in the organization). A Community library of one's own is listed twice on purpose: in My libraries and in Community. One also shared by name is in both Shared and Community.
 export function isCommunity(project: Pick<ProjectSummary, "visibility">): boolean {

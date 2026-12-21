@@ -1,4 +1,4 @@
-// The actions menu of a library, shared by its card and the My projects table: Edit Details, Duplicate, who can open it, Edit in Draft / Publish for Community libraries, and Delete.
+// The actions menu for a library card: Edit Details, Duplicate, who can open it, Edit in Draft / Publish for Community libraries, and Delete.
 import { Archive, ArchiveRestore, Copy, Lock, Pencil, Trash2, Users } from "lucide-react";
 import type { ProjectSummary } from "../../api/types";
 import { isCommunity } from "../../lib/libraries";

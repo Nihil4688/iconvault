@@ -1,10 +1,11 @@
-// The home screen's sidebar: Home, My libraries, Shared and Community, each with its groups and how many libraries they hold. New group opens a small field in place, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
-import { ArrowDown, ArrowUp, ChevronDown, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, UserRound, Users, type LucideIcon } from "lucide-react";
+// The home screen's sidebar: Home, My libraries and Shared show their groups; Community lists projects directly. New group opens a small field in place, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
+import { ArrowDown, ArrowUp, ChevronDown, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { createProjectGroup } from "../../api/projects";
 import type { ProjectGroup } from "../../api/types";
 import { cn } from "../../lib/cn";
-import { GENERAL, MY_PROJECTS, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
+import { GENERAL, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
 import ActionMenu from "../ui/ActionMenu";
 import { dropClass, type LibraryDrag } from "./useLibraryDrag";
 
@@ -29,7 +30,7 @@ const SECTION_COUNT: Record<LibraryCategory, string> = {
   community: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
 };
 
-// The sections whose groups are folded away, remembered in this browser.
+// The sections whose groups or projects are folded away, remembered in this browser.
 const COLLAPSED_KEY = "libraryNav:collapsed";
 const CATEGORY_IDS: readonly LibraryCategory[] = ["mine", "shared", "community"];
 
@@ -72,8 +73,6 @@ type LibraryNavProps = {
   // Drag and drop for your own libraries and groups, and the keyboard way to reorder groups (-1 up, 1 down).
   drag?: LibraryDrag;
   onMoveGroup?: (group: ProjectGroup, by: -1 | 1) => void;
-  // The signed-in person: their own Community libraries are listed under "My projects".
-  userId?: string;
 };
 
 function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
@@ -141,17 +140,11 @@ function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
   );
 }
 
-export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onGroupCreated, onRenameGroup, onDeleteGroup, drag, onMoveGroup, userId }: LibraryNavProps) {
+export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onGroupCreated, onRenameGroup, onDeleteGroup, drag, onMoveGroup }: LibraryNavProps) {
   const ownIds = groups.mine.flatMap((entry) => (entry.group?.canManage ? [entry.id] : []));
   // While one of your libraries in a group is dragged, General is a place to drop it even when it has no libraries yet.
   const [collapsed, toggleSection] = useCollapsedSections();
-  // Your own libraries in Community, from all its groups and General, by name.
-  const myCommunity = userId
-    ? groups.community
-        .flatMap((entry) => entry.items)
-        .filter((project) => project.owner.id === userId)
-        .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
-    : [];
+  const communityProjects = groups.community.flatMap((entry) => entry.items).sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   const showGeneralDrop = drag?.active?.kind === "library" && drag.active.groupId !== null && !groups.mine.some((entry) => entry.id === GENERAL);
   return (
     <>
@@ -173,8 +166,8 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                 <button
                   type="button"
                   aria-expanded={!collapsed.has(id)}
-                  aria-label={`${collapsed.has(id) ? "Show" : "Hide"} the groups in ${label}`}
-                  title={collapsed.has(id) ? "Show groups" : "Hide groups"}
+                  aria-label={`${collapsed.has(id) ? "Show" : "Hide"} the ${id === "community" ? "projects" : "groups"} in ${label}`}
+                  title={collapsed.has(id) ? `Show ${id === "community" ? "projects" : "groups"}` : `Hide ${id === "community" ? "projects" : "groups"}`}
                   onClick={() => toggleSection(id)}
                   className="absolute inset-y-0 right-1 my-auto flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 >
@@ -182,15 +175,14 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                 </button>
               </div>
             )}
-            {id === "community" && !collapsed.has(id) && myCommunity.length > 0 && (
-              // Your own libraries in Community: opens a table of them, with the group each one is in.
-              <button type="button" aria-current={tab === "community" && groupId === MY_PROJECTS ? "page" : undefined} onClick={() => onSelect("community", MY_PROJECTS)} className={rowClass(tab === "community" && groupId === MY_PROJECTS, true)}>
-                <UserRound aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">My projects</span>
-                <span className={countClass}>{myCommunity.length}</span>
-              </button>
-            )}
+            {id === "community" && !collapsed.has(id) && communityProjects.map((project) => (
+              <Link key={project.id} to={`/projects/${project.id}`} className={cn(rowClass(false, true), "no-underline")}>
+                <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate" title={project.name}>{project.name}</span>
+              </Link>
+            ))}
             {id !== "all" &&
+              id !== "community" &&
               !collapsed.has(id) &&
               groups[id].map((entry) => {
                 const on = tab === id && groupId === entry.id;
@@ -251,13 +243,19 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
             {label}
           </button>
         ))}
-        {tab !== "all" &&
-          groups[tab].map((entry) => (
-            <button key={entry.id} type="button" aria-current={groupId === entry.id ? "page" : undefined} onClick={() => onSelect(tab, entry.id)} className={cn(rowClass(groupId === entry.id), "w-auto shrink-0 text-[13px]")}>
-              <Folder aria-hidden="true" className="h-3.5 w-3.5" />
-              {entry.name}
-            </button>
-          ))}
+        {tab === "community"
+          ? communityProjects.map((project) => (
+              <Link key={project.id} to={`/projects/${project.id}`} className={cn(rowClass(false, true), "w-auto shrink-0 text-[13px] no-underline")}>
+                {project.name}
+              </Link>
+            ))
+          : tab !== "all" &&
+            groups[tab].map((entry) => (
+              <button key={entry.id} type="button" aria-current={groupId === entry.id ? "page" : undefined} onClick={() => onSelect(tab, entry.id)} className={cn(rowClass(groupId === entry.id), "w-auto shrink-0 text-[13px]")}>
+                <Folder aria-hidden="true" className="h-3.5 w-3.5" />
+                {entry.name}
+              </button>
+            ))}
       </nav>
     </>
   );

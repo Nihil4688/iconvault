@@ -1,4 +1,4 @@
-// The signed-in home screen, the library manager: a sidebar (Home, My libraries, Shared, Community and their groups), a bar with the search, type filter and New library, and the libraries as cards in their groups. The place and the filters are kept in the address, so Back works and links can be shared. A search of two or more characters also finds icons across libraries, which can be copied into one of the person's own.
+// The signed-in home screen, the library manager: a sidebar (Home, My libraries, Shared and Community projects), a bar with the search, type filter and New library, and libraries as cards. The place and the filters are kept in the address, so Back works and links can be shared. A search of two or more characters also finds icons across libraries, which can be copied into one of the person's own.
 import { ArrowRight, ArrowUpDown, ChevronDown, Folder, Globe, GripVertical, ListFilter, Plus, Search, User, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
@@ -28,7 +28,7 @@ import { useDebounced } from "../hooks/useDebounced";
 import { useResource } from "../hooks/useResource";
 import { cn } from "../lib/cn";
 import { pluralize } from "../lib/format";
-import { CATEGORIES, GENERAL, groupLibraries, inCategory, MY_PROJECTS, myCommunityProjects, SORTS, sortLibraries, type LibraryCategory, type LibraryGroup, type LibrarySort, type LibraryTab } from "../lib/libraries";
+import { CATEGORIES, GENERAL, groupLibraries, inCategory, isCommunity, SORTS, sortLibraries, type LibraryCategory, type LibraryGroup, type LibrarySort, type LibraryTab } from "../lib/libraries";
 
 // Cards of a group before "View all", and how many more each "Load more" adds once the group is open.
 const PREVIEW = 7;
@@ -38,7 +38,7 @@ const HEADINGS: Record<LibraryTab, { title: string; text: string; groupText: str
   all: { title: "Home", text: "Your libraries, shared ones and the community.", groupText: "" },
   mine: { title: "My libraries", text: "Created by you.", groupText: "A group of your libraries." },
   shared: { title: "Shared", text: "Shared by others.", groupText: "A group shared with you." },
-  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", groupText: "A Community group." },
+  community: { title: "Community", text: "Libraries shared with Sync Community, view only.", groupText: "" },
 };
 const SECTIONS: Record<LibraryCategory, { title: string; text: string; Icon: LucideIcon }> = {
   mine: { title: "My libraries", text: "Created by you.", Icon: User },
@@ -85,6 +85,7 @@ export default function DashboardPage() {
 
   const tab = oneOf<LibraryTab>(params.get("tab"), ["all", ...CATEGORIES], "all");
   const groupId = tab === "all" ? null : params.get("group");
+  const selectedGroupId = tab === "community" ? null : groupId;
   const type = oneOf(params.get("type"), ["all", "sprite", "font"], "all");
   const status = oneOf(params.get("status"), ["all", "active", "archived"], "all");
   const sort = oneOf(params.get("sort"), Object.keys(SORTS) as LibrarySort[], "updated");
@@ -237,33 +238,31 @@ export default function DashboardPage() {
   );
   const navGroups = perCategory((category) => groupLibraries(libraries, category, groups, userId));
   const counts = perCategory((category) => libraries.filter((project) => inCategory(project, category, userId)).length);
-  // "My projects" in Community: only your own Community libraries, as cards under the group each one is in.
-  const myProjectsView = tab === "community" && groupId === MY_PROJECTS;
-  const myProjectGroups = myProjectsView ? groupLibraries(myCommunityProjects(matching, userId).items, "community", groups, userId) : [];
-  const sections = CATEGORIES.filter((category) => !myProjectsView && (tab === "all" || tab === category))
+  const communityProjects = matching.filter(isCommunity);
+  const sections = CATEGORIES.filter((category) => tab === "all" || tab === category)
     .map((category) => ({
       category,
-      groups: [
-        // Community starts with your own libraries in it, when you have any.
-        ...(category === "community" ? [myCommunityProjects(matching, userId)].filter((entry) => entry.items.length > 0) : []),
-        ...groupLibraries(matching, category, groups, userId),
-      ].filter((entry) => (groupId === null || entry.id === groupId) && (entry.items.length > 0 || !filtered)),
+      groups: (category === "community"
+        ? communityProjects.length > 0 ? [{ id: "community-projects", name: "Community", items: communityProjects, group: null }] : []
+        : groupLibraries(matching, category, groups, userId)
+      ).filter((entry) => (selectedGroupId === null || entry.id === selectedGroupId) && (category === "community" ? entry.items.length > 0 : entry.items.length > 0 || !filtered)),
     }))
     .filter((section) => section.groups.length > 0);
 
   const heading = HEADINGS[tab];
-  const groupTitle = tab !== "all" && groupId ? (navGroups[tab].find((entry) => entry.id === groupId)?.name ?? (groupId === GENERAL ? "General" : groupId === MY_PROJECTS && tab === "community" ? "My projects" : null)) : null;
+  const groupTitle = tab !== "all" && selectedGroupId ? (navGroups[tab].find((entry) => entry.id === selectedGroupId)?.name ?? (selectedGroupId === GENERAL ? "General" : null)) : null;
   const ownGroups = groups.filter((group) => group.canManage);
   const loading = (projects.loading && !projects.data) || (projectGroups.loading && !projectGroups.data);
 
   function renderGroup(category: LibraryCategory, entry: LibraryGroup) {
     const key = `${category}:${entry.id}`;
+    const flat = category === "community";
     const total = entry.items.length;
-    const open = !collapsed[key];
+    const open = flat || !collapsed[key];
     const limit = limits[key] ?? PAGE;
     // One card over the limit is shown as it is, rather than as a tile that stands for a single card.
-    const preview = groupId === null && total > PREVIEW + 1;
-    const first = groupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
+    const preview = !flat && selectedGroupId === null && total > PREVIEW + 1;
+    const first = flat ? entry.items.slice(0, limit) : selectedGroupId === null && !preview ? entry.items : entry.items.slice(0, preview ? PREVIEW : limit);
     // A library just made is always shown, even past the first page.
     const freshItem = fresh ? entry.items.find((project) => project.id === fresh) : undefined;
     const shown = freshItem && !first.includes(freshItem) ? [freshItem, ...first] : first;
@@ -278,12 +277,13 @@ export default function DashboardPage() {
         key={key}
         {...(droppable ? drag.dropTarget(entry.id, dropKey, ownGroup !== null) : {})}
         className={cn(
-          "relative space-y-2.5 rounded-xl transition-colors",
+          "space-y-2.5",
+          !flat && "relative rounded-xl transition-colors",
           dropState === "library" ? "bg-primary/5 outline-2 outline-offset-4 outline-dashed outline-primary" : dropClass(dropState),
           drag.active?.kind === "group" && drag.active.id === entry.id && "opacity-40",
         )}
       >
-        <div className="flex items-center justify-between gap-3">
+        {!flat && <div className="flex items-center justify-between gap-3">
           <h3 {...(ownGroup ? drag.groupHandle(ownGroup) : {})} title={ownGroup ? "Drag to reorder groups" : undefined} className={cn("group/head flex min-w-0 items-center", ownGroup && "cursor-grab active:cursor-grabbing")}>
             {ownGroup && <GripVertical aria-hidden="true" className="-ml-5 mr-1 h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/head:opacity-100" />}
             <button
@@ -305,7 +305,7 @@ export default function DashboardPage() {
               <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           )}
-        </div>
+        </div>}
         {open && total === 0 && <p className="rounded-lg border border-dashed border-input px-4 py-3.5 text-[13px] text-muted-foreground">Empty group. Drag a library here, or create one and pick this group.</p>}
         {open && total > 0 && (
           <ul className={GRID}>
@@ -360,7 +360,7 @@ export default function DashboardPage() {
   }
 
   function renderEmpty() {
-    if (sections.length > 0 || myProjectsView) return null;
+    if (sections.length > 0) return null;
     if (filtered) {
       // Icons may still be found, or were found: then this is not the whole answer.
       if (query.length >= 2 && (iconQuery !== query || iconResults.loading || (iconResults.data?.total ?? 0) > 0)) return null;
@@ -373,7 +373,7 @@ export default function DashboardPage() {
     }
     return (
       <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-input px-6 py-14 text-center text-sm text-muted-foreground">
-        {groupId ? "This group is empty or no longer exists." : EMPTY[tab]}
+        {selectedGroupId ? "This group is empty or no longer exists." : EMPTY[tab]}
         {(tab === "all" || tab === "mine") && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             Create a library
@@ -387,7 +387,7 @@ export default function DashboardPage() {
     <main id="main" tabIndex={-1} className="fixed inset-0 z-0 flex h-dvh flex-col overflow-hidden bg-canvas pt-12 outline-none md:flex-row">
       <LibraryNav
         tab={tab}
-        groupId={groupId}
+        groupId={selectedGroupId}
         groups={navGroups}
         counts={counts}
         onSelect={select}
@@ -399,7 +399,6 @@ export default function DashboardPage() {
         onRenameGroup={setRenamingGroup}
         onDeleteGroup={setDeletingGroup}
         drag={drag}
-        userId={userId}
         onMoveGroup={(group, by) => {
           const at = ownGroupIds.indexOf(group.id);
           const target = ownGroupIds[at + by];
@@ -412,7 +411,7 @@ export default function DashboardPage() {
           <div className="mr-auto min-w-0">
             {groupTitle && <p className="text-xs font-medium leading-tight text-primary">{heading.title}</p>}
             <h1 className="truncate text-xl font-bold leading-tight tracking-[-0.02em]">{groupTitle ?? heading.title}</h1>
-            <p className="text-[13px] leading-snug text-muted-foreground">{myProjectsView ? "Your libraries in Sync Community, and the group each one is in." : groupTitle ? heading.groupText : heading.text}</p>
+            <p className="text-[13px] leading-snug text-muted-foreground">{groupTitle ? heading.groupText : heading.text}</p>
           </div>
           <div className="relative min-w-45 flex-[1_1_280px] sm:flex-[0_1_280px]">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -486,14 +485,6 @@ export default function DashboardPage() {
                     </button>
                   </p>
                 )}
-                {myProjectsView &&
-                  (myProjectGroups.length > 0 ? (
-                    myProjectGroups.map((entry) => renderGroup("community", entry))
-                  ) : (
-                    <p role="status" className="rounded-xl border border-dashed border-input px-6 py-14 text-center text-sm text-muted-foreground">
-                      {filtered ? "Nothing matches that search. Try another name." : "You have no libraries in Sync Community yet."}
-                    </p>
-                  ))}
                 {renderEmpty()}
                 {sections.map(({ category, groups: entries }) => {
                   const { title, text, Icon } = SECTIONS[category];
@@ -557,7 +548,7 @@ export default function DashboardPage() {
       <NewLibraryDialog
         open={creating}
         groups={ownGroups}
-        defaultGroupId={ownGroups.find((group) => group.id === groupId)?.id ?? null}
+        defaultGroupId={ownGroups.find((group) => group.id === selectedGroupId)?.id ?? null}
         takenNames={(projects.data ?? []).filter((project) => inCategory(project, "mine", currentUser?.id ?? "")).map((project) => project.name)}
         onClose={() => setCreating(false)}
         onGroupCreated={() => projectGroups.reload()}
@@ -658,12 +649,12 @@ export default function DashboardPage() {
       <VisibilityDialog
         library={changingVisibility}
         onClose={() => setChangingVisibility(null)}
-        onChanged={(library, visibility, groupName) => {
+        onChanged={(library, visibility) => {
           projects.reload();
           projectGroups.reload();
           // Close the dialog first: a toast raised while a dialog is open is placed inside it and disappears when the dialog closes.
           flushSync(() => setChangingVisibility(null));
-          showToast(visibility === "organization" ? `“${library.name}” is now in Sync Community, in ${groupName ? `“${groupName}”` : "General"}.` : `“${library.name}” is now private.`, "success");
+          showToast(visibility === "organization" ? `“${library.name}” is now in Sync Community.` : `“${library.name}” is now private.`, "success");
         }}
       />
       {/* The newest copy from the list, so the box follows a change of general access. */}
