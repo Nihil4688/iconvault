@@ -257,8 +257,9 @@ export default function DashboardPage() {
   function renderGroup(category: LibraryCategory, entry: LibraryGroup) {
     const key = `${category}:${entry.id}`;
     const flat = category === "community";
+    const selected = selectedGroupId !== null;
     const total = entry.items.length;
-    const open = flat || !collapsed[key];
+    const open = flat || selected || !collapsed[key];
     const limit = limits[key] ?? PAGE;
     // One card over the limit is shown as it is, rather than as a tile that stands for a single card.
     const preview = !flat && selectedGroupId === null && total > PREVIEW + 1;
@@ -283,7 +284,7 @@ export default function DashboardPage() {
           drag.active?.kind === "group" && drag.active.id === entry.id && "opacity-40",
         )}
       >
-        {!flat && <div className="flex items-center justify-between gap-3">
+        {!flat && !selected && <div className="flex items-center justify-between gap-3">
           <h3 {...(ownGroup ? drag.groupHandle(ownGroup) : {})} title={ownGroup ? "Drag to reorder groups" : undefined} className={cn("group/head flex min-w-0 items-center", ownGroup && "cursor-grab active:cursor-grabbing")}>
             {ownGroup && <GripVertical aria-hidden="true" className="-ml-5 mr-1 h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/head:opacity-100" />}
             <button
@@ -456,7 +457,7 @@ export default function DashboardPage() {
         </div>
 
         <div ref={scroller} role="region" aria-label="Library results" className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-6">
-          <div className="mx-auto flex max-w-7xl flex-col gap-5">
+          <div className="flex max-w-7xl flex-col gap-5">
             {projects.error && !projects.data ? (
               <div role="alert" className="rounded-xl border border-destructive/40 bg-card p-6 text-center">
                 <p className="font-medium text-destructive">{projects.error.message}</p>
@@ -489,16 +490,23 @@ export default function DashboardPage() {
                 {sections.map(({ category, groups: entries }) => {
                   const { title, text, Icon } = SECTIONS[category];
                   return (
-                    <section key={category} aria-labelledby={`library-${category}`} className="space-y-3.5">
-                      <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
-                        <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <h2 id={`library-${category}`} className="shrink-0 text-[15px] font-semibold tracking-[-0.01em]">
-                          {title}
-                        </h2>
-                        <span className="truncate text-[13px] text-muted-foreground">{text}</span>
-                      </div>
+                    <section
+                      key={category}
+                      aria-label={tab === "all" ? undefined : title}
+                      aria-labelledby={tab === "all" ? `library-${category}` : undefined}
+                      className="space-y-3.5"
+                    >
+                      {tab === "all" && (
+                        <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
+                          <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <h2 id={`library-${category}`} className="shrink-0 text-[15px] font-semibold tracking-[-0.01em]">
+                            {title}
+                          </h2>
+                          <span className="truncate text-[13px] text-muted-foreground">{text}</span>
+                        </div>
+                      )}
                       {entries.map((entry) => renderGroup(category, entry))}
                     </section>
                   );

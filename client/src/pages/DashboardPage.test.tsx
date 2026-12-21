@@ -72,7 +72,9 @@ describe("where libraries are listed", () => {
       other({ name: "Secret" }),
     ]);
     renderPage();
-    expect(within(await category("My libraries")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Core"]);
+    const mine = await category("My libraries");
+    expect(within(mine).getByRole("heading", { level: 2, name: "My libraries" })).toBeInTheDocument();
+    expect(within(mine).getAllByRole("link").map((link) => link.textContent)).toEqual(["Core"]);
     expect(within(await category("Shared")).getAllByRole("link").map((link) => link.textContent)).toEqual(["Logos"]);
     // Sync Community libraries, and any still public from before, are in Community.
     expect(within(await category("Community")).getAllByRole("link").map((link) => link.textContent).sort()).toEqual(["Outline", "Team Set"]);
@@ -99,11 +101,26 @@ describe("where libraries are listed", () => {
     await userEvent.click(await within(nav()).findByRole("button", { name: "My libraries 2" }));
     await waitFor(() => expect(where()).toBe("/dashboard?tab=mine"));
     expect(screen.getByRole("heading", { level: 1, name: "My libraries" })).toBeInTheDocument();
-    expect(within(await category("My libraries")).queryByRole("link", { name: "Outline" })).not.toBeInTheDocument();
+    const mine = await category("My libraries");
+    expect(within(mine).queryByRole("heading", { level: 2, name: "My libraries" })).not.toBeInTheDocument();
+    expect(within(mine).getByRole("button", { name: "Product UI 1" })).toBeInTheDocument();
+    expect(within(mine).queryByRole("link", { name: "Outline" })).not.toBeInTheDocument();
     await userEvent.click(within(nav()).getByRole("button", { name: "Product UI 1" }));
     expect(where()).toBe("/dashboard?tab=mine&group=g1");
     expect(screen.getByRole("heading", { level: 1, name: "Product UI" })).toBeInTheDocument();
+    const selectedGroup = await category("My libraries");
+    expect(within(selectedGroup).getByRole("link", { name: "Core" })).toBeInTheDocument();
+    expect(within(selectedGroup).queryByRole("button", { name: "Product UI 1" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Loose" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the results container left-aligned while retaining its maximum width", async () => {
+    api.listAllProjects.mockResolvedValue([makeProject({ name: "Core" })]);
+    renderPage();
+    const results = await category("My libraries");
+    const content = results.parentElement?.parentElement?.firstElementChild as HTMLElement;
+    expect(content).toHaveClass("max-w-7xl");
+    expect(content).not.toHaveClass("mx-auto");
   });
 
   it("shows the owner's empty groups, but not while a filter is on", async () => {
