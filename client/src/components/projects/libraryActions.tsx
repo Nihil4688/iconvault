@@ -1,4 +1,4 @@
-// The actions menu for a library card: Edit Details, Duplicate, who can open it, Edit in Draft / Publish for Community libraries, and Delete.
+// The actions menu for a library card: Edit Details, Save as, who can open it, Edit in Draft / Publish for Community libraries, and Delete.
 import { Archive, ArchiveRestore, Copy, Lock, Pencil, Trash2, Users } from "lucide-react";
 import type { ProjectSummary } from "../../api/types";
 import { isCommunity } from "../../lib/libraries";
@@ -6,15 +6,15 @@ import type { MenuAction } from "../ui/ActionMenu";
 
 export type ProjectCardActions = {
   onEdit: (project: ProjectSummary) => void;
-  onDuplicate: (project: ProjectSummary) => void;
+  onSaveAs: (project: ProjectSummary) => void;
   onShare: (project: ProjectSummary) => void;
   onToggleArchive: (project: ProjectSummary) => void;
   onToggleVisibility: (project: ProjectSummary) => void;
   onDelete: (project: ProjectSummary) => void;
 };
 
-export function libraryActions(project: ProjectSummary, { onEdit, onDuplicate, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardActions): MenuAction[] {
-  const actions: MenuAction[] = [{ label: "Duplicate", icon: <Copy aria-hidden="true" className="h-4 w-4" />, onSelect: () => onDuplicate(project) }];
+export function libraryActions(project: ProjectSummary, { onEdit, onSaveAs, onToggleArchive, onToggleVisibility, onDelete }: ProjectCardActions): MenuAction[] {
+  const actions: MenuAction[] = [{ label: "Save as", icon: <Copy aria-hidden="true" className="h-4 w-4" />, onSelect: () => onSaveAs(project) }];
   // The owner manages their own libraries; admins manage everyone's, so they get this on every card.
   if (project.access.canManage) {
     actions.unshift({ label: "Edit Details", icon: <Pencil aria-hidden="true" className="h-4 w-4" />, onSelect: () => onEdit(project) });

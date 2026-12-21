@@ -72,8 +72,8 @@ export async function deleteProject(projectId: string): Promise<{ deletedIcons: 
 }
 
 // Copies a project you can see into a new private project you own.
-export async function duplicateProject(projectId: string): Promise<ProjectDetail> {
-  const { data } = await http.post<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/duplicate`);
+export async function duplicateProject(projectId: string, name?: string): Promise<ProjectDetail> {
+  const { data } = await http.post<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}/duplicate`, name === undefined ? undefined : { name });
   return data;
 }
 

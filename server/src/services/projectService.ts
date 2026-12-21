@@ -421,12 +421,17 @@ export async function deleteProject(project: HydratedDocument<ProjectDoc>) {
 }
 
 // Copies a project the actor can view into a new private project they own: folders (parents first) and active icons. Versions, the trash and build history are not copied.
-export async function duplicateProject(source: HydratedDocument<ProjectDoc>, actor: SignedInActor, createdVia: "manual" | "mcp" = "manual") {
+export async function duplicateProject(source: HydratedDocument<ProjectDoc>, actor: SignedInActor, createdVia: "manual" | "mcp" = "manual", requestedName?: string) {
   await assertFolderHierarchyWithinLimit(source._id);
   await assertProjectRoom(actor.id);
+  const name = requestedName ?? `${source.name} (Copy)`.slice(0, 100);
+  if (requestedName !== undefined) {
+    const duplicate = await Project.findOne({ ownerId: new mongoose.Types.ObjectId(actor.id), name: new RegExp(`^${escapeRegExp(name)}$`, "i") }).select({ name: 1 }).lean();
+    if (duplicate) throw new ConflictError(`Project name "${duplicate.name}" already exists.`);
+  }
   const copy = await Project.create({
     ownerId: new mongoose.Types.ObjectId(actor.id),
-    name: `${source.name} (Copy)`.slice(0, 100),
+    name,
     description: source.description ?? "",
     prefix: source.prefix ?? "icon",
     color: source.color ?? "#3b82f6",

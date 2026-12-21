@@ -514,6 +514,22 @@ describe("projects and folders (HTTP, throwaway database)", { skip: hasDatabase 
       assert.equal(await Icon.countDocuments({ projectId: src.id, deletedAt: null }), 2, "the source is unchanged");
     });
 
+    it("copies a project under the requested name and rejects invalid or already-used names", async () => {
+      const source = await makeProject(owner.token, { name: "Named source", visibility: "organization" });
+      await makeProject(other.token, { name: "Already saved" });
+
+      const saved = await h.call(other.token, "POST", `/api/projects/${source.id}/duplicate`, { name: "  Named copy  " });
+      assert.equal(saved.status, 201, JSON.stringify(saved.body));
+      assert.equal(saved.body.name, "Named copy");
+      assert.equal(saved.body.visibility, "private");
+
+      const duplicate = await h.call(other.token, "POST", `/api/projects/${source.id}/duplicate`, { name: "Already saved" });
+      assert.equal(duplicate.status, 409);
+
+      const blank = await h.call(other.token, "POST", `/api/projects/${source.id}/duplicate`, { name: "  " });
+      assert.equal(blank.status, 400);
+    });
+
     it("refuses to copy a private project of someone else", async () => {
       const priv = await makeProject(owner.token, { name: "Hidden" });
       assert.equal((await h.call(other.token, "POST", `/api/projects/${priv.id}/duplicate`)).status, 404);

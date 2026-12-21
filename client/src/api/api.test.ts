@@ -148,6 +148,11 @@ describe("projects API", () => {
 
     await projects.duplicateProject("abc");
     expect(last(calls)).toMatchObject({ method: "post", url: "/api/projects/abc/duplicate" });
+    expect(sent(last(calls))).toBeUndefined();
+
+    await projects.duplicateProject("abc", "Saved copy");
+    expect(last(calls)).toMatchObject({ method: "post", url: "/api/projects/abc/duplicate" });
+    expect(sent(last(calls))).toEqual({ name: "Saved copy" });
   });
 
   it("encodes ids so they cannot change the path", async () => {

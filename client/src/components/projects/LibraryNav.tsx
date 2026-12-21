@@ -1,4 +1,4 @@
-// The home screen's sidebar: Home, My libraries and Shared show their groups; Community lists projects directly. New group opens a small field in place, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
+// The home screen's sidebar: Home, My libraries and Shared show their groups; Community lists projects directly. New group opens a dialog, and your own groups have a menu to rename or delete them. On narrow screens the same choices are a row above the list.
 import { ArrowDown, ArrowUp, ChevronDown, Folder, FolderInput, LayoutGrid, Layers, Link2, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -7,6 +7,10 @@ import type { ProjectGroup } from "../../api/types";
 import { cn } from "../../lib/cn";
 import { GENERAL, type LibraryCategory, type LibraryGroup, type LibraryTab } from "../../lib/libraries";
 import ActionMenu from "../ui/ActionMenu";
+import { Button } from "../ui/Button";
+import Dialog from "../ui/Dialog";
+import DialogFooter from "../ui/DialogFooter";
+import { TextField } from "../ui/Fields";
 import { dropClass, type LibraryDrag } from "./useLibraryDrag";
 
 const TABS: { id: LibraryTab; label: string; Icon: LucideIcon }[] = [
@@ -82,6 +86,7 @@ function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
   const [error, setError] = useState<string | null>(null);
 
   function close() {
+    if (busy) return;
     setOpen(false);
     setName("");
     setError(null);
@@ -94,7 +99,8 @@ function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
     setError(null);
     try {
       const group = await createProjectGroup(name.trim());
-      close();
+      setOpen(false);
+      setName("");
       onCreated(group);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the group.");
@@ -103,40 +109,23 @@ function NewGroup({ onCreated }: { onCreated: (group: ProjectGroup) => void }) {
     }
   }
 
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className={cn(rowClass(false, true), "font-medium text-muted-foreground")}>
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={cn(rowClass(false, true), "font-medium text-primary")}>
         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
         New group
       </button>
-    );
-  }
-  return (
-    <form onSubmit={submit} className="py-1 pl-7">
-      <div className="flex items-center gap-1.5">
-        <input
-          autoFocus
-          aria-label="New group name"
-          placeholder="Group name"
-          value={name}
-          maxLength={50}
-          autoComplete="off"
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") close();
-          }}
-          className="h-7 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-[13px] placeholder:text-muted-foreground focus:outline-2 focus:outline-offset-1 focus:outline-ring"
-        />
-        <button type="submit" disabled={busy} className="h-7 rounded-lg bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-sm hover:brightness-93 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50">
-          Add
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </form>
+      <Dialog open={open} onClose={close} title="New group" description="Create a group to organize your libraries." size="sm" dismissOnBackdrop={!busy}>
+        <form onSubmit={submit} className="space-y-4">
+          <TextField label="Group name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={50} autoComplete="off" />
+          {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button onClick={close} disabled={busy}>Cancel</Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()}>Create group</Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+    </>
   );
 }
 
@@ -144,7 +133,18 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
   const ownIds = groups.mine.flatMap((entry) => (entry.group?.canManage ? [entry.id] : []));
   // While one of your libraries in a group is dragged, General is a place to drop it even when it has no libraries yet.
   const [collapsed, toggleSection] = useCollapsedSections();
+  const [collapsedCommunityOwners, setCollapsedCommunityOwners] = useState({ mine: false, others: false });
+  const mineGroups = [...groups.mine].sort((a, b) => Number(b.id === GENERAL) - Number(a.id === GENERAL));
+  const ownProjectIds = new Set(groups.mine.flatMap((entry) => entry.items.map((project) => project.id)));
   const communityProjects = groups.community.flatMap((entry) => entry.items).sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  const myCommunityProjects = communityProjects.filter((project) => ownProjectIds.has(project.id));
+  const otherCommunityProjects = communityProjects.filter((project) => !ownProjectIds.has(project.id));
+  const renderCommunityProject = (project: LibraryGroup["items"][number]) => (
+    <Link key={project.id} to={`/projects/${project.id}`} className={cn(rowClass(false, true), "no-underline")}>
+      <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate" title={project.name}>{project.name}</span>
+    </Link>
+  );
   const showGeneralDrop = drag?.active?.kind === "library" && drag.active.groupId !== null && !groups.mine.some((entry) => entry.id === GENERAL);
   return (
     <>
@@ -152,16 +152,19 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
         {TABS.map(({ id, label, Icon }) => (
           <div key={id} className="space-y-px">
             {id === "all" ? (
-              <button type="button" aria-current={tab === id && groupId === null ? "page" : undefined} onClick={() => onSelect(id, null)} className={rowClass(tab === id && groupId === null)}>
-                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{label}</span>
-              </button>
+              <>
+                <button type="button" aria-current={tab === id && groupId === null ? "page" : undefined} onClick={() => onSelect(id, null)} className={rowClass(tab === id && groupId === null)}>
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                </button>
+                <div role="separator" aria-orientation="horizontal" className="border-t border-border m-2" />
+              </>
             ) : (
               <div className="relative">
                 <button type="button" aria-current={tab === id && groupId === null ? "page" : undefined} onClick={() => onSelect(id, null)} className={cn(rowClass(tab === id && groupId === null), "pr-9")}>
                   <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                   <span className="min-w-0 truncate">{label}</span>
-                  <span className={cn("inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-semibold leading-none", SECTION_COUNT[id])}>{counts[id]}</span>
+                  <span className={cn("inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-semibold leading-none", tab === id && groupId === null ? "bg-blue-700 text-white" : SECTION_COUNT[id])}>{counts[id]}</span>
                 </button>
                 <button
                   type="button"
@@ -175,16 +178,46 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                 </button>
               </div>
             )}
-            {id === "community" && !collapsed.has(id) && communityProjects.map((project) => (
-              <Link key={project.id} to={`/projects/${project.id}`} className={cn(rowClass(false, true), "no-underline")}>
-                <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate" title={project.name}>{project.name}</span>
-              </Link>
-            ))}
+            {id === "community" && !collapsed.has(id) && (
+              <>
+                {myCommunityProjects.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-expanded={!collapsedCommunityOwners.mine}
+                      aria-label={`${collapsedCommunityOwners.mine ? "Show" : "Hide"} libraries owned by me`}
+                      title={`${collapsedCommunityOwners.mine ? "Show" : "Hide"} libraries owned by me`}
+                      onClick={() => setCollapsedCommunityOwners((current) => ({ ...current, mine: !current.mine }))}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg py-1.5 pl-7 pr-2.5 text-left text-[13px] font-medium text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <span>Owned by me</span>
+                      <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform duration-150", collapsedCommunityOwners.mine && "-rotate-90")} />
+                    </button>
+                    {!collapsedCommunityOwners.mine && myCommunityProjects.map(renderCommunityProject)}
+                  </>
+                )}
+                {otherCommunityProjects.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-expanded={!collapsedCommunityOwners.others}
+                      aria-label={`${collapsedCommunityOwners.others ? "Show" : "Hide"} libraries owned by others`}
+                      title={`${collapsedCommunityOwners.others ? "Show" : "Hide"} libraries owned by others`}
+                      onClick={() => setCollapsedCommunityOwners((current) => ({ ...current, others: !current.others }))}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg py-1.5 pl-7 pr-2.5 pt-3 text-left text-[13px] font-medium text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <span>Owned by others</span>
+                      <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform duration-150", collapsedCommunityOwners.others && "-rotate-90")} />
+                    </button>
+                    {!collapsedCommunityOwners.others && otherCommunityProjects.map(renderCommunityProject)}
+                  </>
+                )}
+              </>
+            )}
             {id !== "all" &&
               id !== "community" &&
               !collapsed.has(id) &&
-              groups[id].map((entry) => {
+              (id === "mine" ? mineGroups : groups.shared).map((entry) => {
                 const on = tab === id && groupId === entry.id;
                 const own = id === "mine" && entry.group?.canManage ? entry.group : null;
                 const at = own ? ownIds.indexOf(own.id) : -1;
@@ -232,7 +265,8 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
                 </div>
               </div>
             )}
-            {id === "mine" && !collapsed.has(id) && <NewGroup onCreated={onGroupCreated} />}
+            {id === "mine" && <NewGroup onCreated={onGroupCreated} />}
+            {(id === "mine" || id === "shared") && <div role="separator" aria-orientation="horizontal" className="m-3" />}
           </div>
         ))}
       </nav>
@@ -244,7 +278,7 @@ export default function LibraryNav({ tab, groupId, groups, counts, onSelect, onG
           </button>
         ))}
         {tab === "community"
-          ? communityProjects.map((project) => (
+          ? [...myCommunityProjects, ...otherCommunityProjects].map((project) => (
               <Link key={project.id} to={`/projects/${project.id}`} className={cn(rowClass(false, true), "w-auto shrink-0 text-[13px] no-underline")}>
                 {project.name}
               </Link>
